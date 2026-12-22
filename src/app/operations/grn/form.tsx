@@ -27,6 +27,7 @@ import { toast } from '@/components/ui/toast';
 import { useMasterLookups } from '@/features/operations/lookups';
 import { useSyncedState } from '@/hooks/use-synced-state';
 import { formatDate, formatNumber, today } from '@/lib/format';
+import { istDayOf } from '@/lib/ist-date';
 import { objectId } from '@/lib/object-id';
 import { useTheme } from '@/theme';
 
@@ -98,7 +99,7 @@ export default function GrnFormScreen() {
         return {
           grnId: editItem.grn_id,
           wbiId: editItem.wbi_id,
-          date: editItem.date ? String(editItem.date).slice(0, 10) : today(),
+          date: editItem.date ? istDayOf(editItem.date) : today(),
           totalBags: editItem.total_bags ?? 0,
           entries: editItem.entries ?? [],
           expanded: editItem.entries?.[0]?._id ?? null,
@@ -188,7 +189,7 @@ export default function GrnFormScreen() {
     if (remaining < 0) return 'Bags used cannot exceed total bags';
     if (duplicates.length > 0) return 'Entries must be unique on commodity, grade, location and sub-location';
 
-    if (selectedWbi?.date && new Date(date) < new Date(String(selectedWbi.date).slice(0, 10))) {
+    if (selectedWbi?.date && new Date(date) < new Date(istDayOf(selectedWbi.date))) {
       return `GRN date cannot be before the WBI date (${formatDate(selectedWbi.date)})`;
     }
 
@@ -464,7 +465,7 @@ function EntryCard({
     <Card padded={false} style={duplicate ? { borderColor: theme.colors.danger, borderWidth: 1.5 } : undefined}>
       <Pressable
         accessibilityRole="button"
-        accessibilityState={{ expanded }}
+        aria-expanded={expanded}
         onPress={onToggle}
         style={({ pressed }) => ({
           flexDirection: 'row',

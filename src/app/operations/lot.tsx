@@ -27,6 +27,7 @@ import { AllocationPicker, type Allocation } from '@/features/operations/allocat
 import { useMasterLookups } from '@/features/operations/lookups';
 import { useModulePermissions } from '@/hooks/use-permissions';
 import { formatDate, formatNumber, formatWeight, refId, today } from '@/lib/format';
+import { istDayOf } from '@/lib/ist-date';
 import { useTheme } from '@/theme';
 
 type Filter = 'open' | 'complete' | 'all';
@@ -85,7 +86,7 @@ export default function LotScreen() {
   const openEdit = (lot: Lot) =>
     setForm({
       id: lot._id,
-      date: lot.date ? String(lot.date).slice(0, 10) : today(),
+      date: lot.date ? istDayOf(lot.date) : today(),
       prelot_id: refId(lot.prelot_id),
       machine_id: refId(lot.machine_id),
       inputs: (lot.inputs ?? []).map((input) => ({
@@ -101,7 +102,7 @@ export default function LotScreen() {
     if (!form.prelot_id) return toast.error('Select a pre-lot');
     if (!form.machine_id) return toast.error('Select a machine');
     if (form.inputs.length === 0) return toast.error('Add at least one input');
-    if (selectedPreLot?.date && new Date(form.date) < new Date(String(selectedPreLot.date).slice(0, 10))) {
+    if (selectedPreLot?.date && new Date(form.date) < new Date(istDayOf(selectedPreLot.date))) {
       return toast.error(`Lot date cannot be before the pre-lot date (${formatDate(selectedPreLot.date)})`);
     }
 

@@ -1,9 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { AccessibilityInfo, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeOutUp, LinearTransition, SlideInUp } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { create } from 'zustand';
 
 import { useTheme } from '@/theme';
 
@@ -29,11 +30,42 @@ interface ToastItem extends ToastOptions {
   variant: ToastVariant;
 }
 
+/**
+ * Toasts live in a small store rather than in the provider, because a React
+ * Native `Modal` is a window of its own: anything drawn by the root of the app
+ * sits behind an open sheet. Each sheet therefore mounts its own viewport, and
+ * only the front-most one draws.
+ */
+const useToastStore = create<{ items: ToastItem[]; viewports: number[] }>()(() => ({ items: [], viewports: [] }));
+
 let counter = 0;
-let enqueue: ((item: Omit<ToastItem, 'id'>) => void) | null = null;
+const timers = new Map<number, ReturnType<typeof setTimeout>>();
+
+const dismiss = (id: number) => {
+  const timer = timers.get(id);
+  if (timer) clearTimeout(timer);
+  timers.delete(id);
+  useToastStore.setState((s) => ({ items: s.items.filter((item) => item.id !== id) }));
+};
 
 const push = (variant: ToastVariant) => (title: string, options?: ToastOptions) => {
-  enqueue?.({ title, variant, ...options });
+  const id = ++counter;
+  // Three at a time is the most that stays scannable; older ones drop off.
+  useToastStore.setState((s) => ({ items: [...s.items.slice(-2), { ...options, id, title, variant }] }));
+  AccessibilityInfo.announceForAccessibility(options?.description ? `${title}. ${options.description}` : title);
+  if (Platform.OS !== 'web') {
+    void Haptics.notificationAsync(
+      variant === 'error'
+        ? Haptics.NotificationFeedbackType.Error
+        : variant === 'warning'
+          ? Haptics.NotificationFeedbackType.Warning
+          : Haptics.NotificationFeedbackType.Success
+    );
+  }
+  timers.set(
+    id,
+    setTimeout(() => dismiss(id), options?.duration ?? (variant === 'error' ? 6000 : 3200))
+  );
 };
 
 export const toast = {
@@ -45,45 +77,18 @@ export const toast = {
   message: push('info'),
 };
 
-const ToastContext = createContext<null>(null);
-
-export function ToastProvider({ children }: { children: ReactNode }) {
-  const [items, setItems] = useState<ToastItem[]>([]);
-  const timers = useRef(new Map<number, ReturnType<typeof setTimeout>>());
+/** Draws the toasts. One in the app root, one in every open sheet. */
+export function ToastViewport() {
+  const items = useToastStore((s) => s.items);
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-
-  const dismiss = useCallback((id: number) => {
-    const timer = timers.current.get(id);
-    if (timer) clearTimeout(timer);
-    timers.current.delete(id);
-    setItems((current) => current.filter((item) => item.id !== id));
-  }, []);
+  const [viewportId] = useState(() => ++counter);
+  const isFront = useToastStore((s) => s.viewports[s.viewports.length - 1] === viewportId);
 
   useEffect(() => {
-    enqueue = (item) => {
-      const id = ++counter;
-      // Three at a time is the most that stays scannable; older ones drop off.
-      setItems((current) => [...current.slice(-2), { ...item, id }]);
-      if (Platform.OS !== 'web') {
-        void Haptics.notificationAsync(
-          item.variant === 'error'
-            ? Haptics.NotificationFeedbackType.Error
-            : item.variant === 'warning'
-              ? Haptics.NotificationFeedbackType.Warning
-              : Haptics.NotificationFeedbackType.Success
-        );
-      }
-      const timer = setTimeout(() => dismiss(id), item.duration ?? (item.variant === 'error' ? 5000 : 3200));
-      timers.current.set(id, timer);
-    };
-    const pending = timers.current;
-    return () => {
-      enqueue = null;
-      pending.forEach(clearTimeout);
-      pending.clear();
-    };
-  }, [dismiss]);
+    useToastStore.setState((s) => ({ viewports: [...s.viewports, viewportId] }));
+    return () => useToastStore.setState((s) => ({ viewports: s.viewports.filter((v) => v !== viewportId) }));
+  }, [viewportId]);
 
   const visuals = useMemo(
     () => ({
@@ -95,64 +100,64 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     [theme]
   );
 
+  if (!isFront) return null;
+
   return (
-    <ToastContext.Provider value={null}>
-      {children}
-      <View
-        pointerEvents="box-none"
-        style={[styles.host, { top: insets.top + 8, paddingHorizontal: theme.spacing.lg }]}
-      >
-        {items.map((item) => {
-          const visual = visuals[item.variant];
-          return (
-            <Animated.View
-              key={item.id}
-              entering={SlideInUp.duration(200)}
-              exiting={FadeOutUp.duration(160)}
-              layout={LinearTransition.duration(160)}
+    <View pointerEvents="box-none" style={[styles.host, { top: insets.top + 8, paddingHorizontal: theme.spacing.lg }]}>
+      {items.map((item) => {
+        const visual = visuals[item.variant];
+        return (
+          <Animated.View
+            key={item.id}
+            entering={SlideInUp.duration(200)}
+            exiting={FadeOutUp.duration(160)}
+            layout={LinearTransition.duration(160)}
+          >
+            <Pressable
+              onPress={() => dismiss(item.id)}
+              accessibilityRole="alert"
+              accessibilityLabel={`${item.title}${item.description ? `. ${item.description}` : ''}`}
+              style={[
+                styles.toast,
+                theme.shadow(2),
+                {
+                  backgroundColor: theme.colors.surface,
+                  borderColor: theme.colors.border,
+                  borderRadius: theme.radius.lg,
+                  padding: theme.spacing.md,
+                  gap: theme.spacing.md,
+                },
+              ]}
             >
-              <Pressable
-                onPress={() => dismiss(item.id)}
-                accessibilityRole="alert"
-                accessibilityLabel={`${item.title}${item.description ? `. ${item.description}` : ''}`}
-                style={[
-                  styles.toast,
-                  theme.shadow(2),
-                  {
-                    backgroundColor: theme.colors.surface,
-                    borderColor: theme.colors.border,
-                    borderRadius: theme.radius.lg,
-                    padding: theme.spacing.md,
-                    gap: theme.spacing.md,
-                  },
-                ]}
-              >
-                <View style={[styles.iconWrap, { backgroundColor: visual.soft }]}>
-                  <Ionicons name={visual.icon} size={18} color={visual.tint} />
-                </View>
-                <View style={styles.body}>
-                  <Text style={[theme.typography.bodyStrong, { color: theme.colors.text }]} numberOfLines={2}>
-                    {item.title}
+              <View style={[styles.iconWrap, { backgroundColor: visual.soft }]}>
+                <Ionicons name={visual.icon} size={18} color={visual.tint} />
+              </View>
+              <View style={styles.body}>
+                <Text style={[theme.typography.bodyStrong, { color: theme.colors.text }]} numberOfLines={2}>
+                  {item.title}
+                </Text>
+                {!!item.description && (
+                  <Text style={[theme.typography.caption, { color: theme.colors.mutedText }]} numberOfLines={3}>
+                    {item.description}
                   </Text>
-                  {!!item.description && (
-                    <Text style={[theme.typography.caption, { color: theme.colors.mutedText }]} numberOfLines={3}>
-                      {item.description}
-                    </Text>
-                  )}
-                </View>
-              </Pressable>
-            </Animated.View>
-          );
-        })}
-      </View>
-    </ToastContext.Provider>
+                )}
+              </View>
+            </Pressable>
+          </Animated.View>
+        );
+      })}
+    </View>
   );
 }
 
-export const useToast = () => {
-  useContext(ToastContext);
-  return toast;
-};
+export function ToastProvider({ children }: { children: ReactNode }) {
+  return (
+    <>
+      {children}
+      <ToastViewport />
+    </>
+  );
+}
 
 const styles = StyleSheet.create({
   host: { position: 'absolute', left: 0, right: 0, zIndex: 999, gap: 8 },

@@ -23,6 +23,7 @@ import { toast } from '@/components/ui/toast';
 import { useMasterLookups } from '@/features/operations/lookups';
 import { useModulePermissions } from '@/hooks/use-permissions';
 import { formatCurrency, formatDate, formatNumber, refId, today } from '@/lib/format';
+import { istDayOf } from '@/lib/ist-date';
 import { useTheme } from '@/theme';
 
 interface FormState {
@@ -107,7 +108,7 @@ export default function InitialStockScreen() {
   const openEdit = (entry: InitialStockEntry) => {
     setEditing(entry);
     setForm({
-      date: entry.date ? String(entry.date).slice(0, 10) : today(),
+      date: entry.date ? istDayOf(entry.date) : today(),
       company_group_id: refId(entry.company_group_id),
       company_id: refId(entry.company_id),
       commodity_id: refId(entry.commodity_id),

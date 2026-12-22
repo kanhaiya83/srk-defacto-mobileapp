@@ -1,19 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { type ReactNode } from 'react';
-import {
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, SlideInDown, SlideOutDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button, IconButton } from './button';
 import { Text } from './text';
+import { ToastViewport } from './toast';
 import { useTheme } from '@/theme';
 
 /**
@@ -50,19 +43,25 @@ export function Sheet({
       <View style={styles.root}>
         <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(150)} style={StyleSheet.absoluteFill}>
           <Pressable
-            accessibilityLabel="Close"
-            accessibilityRole="button"
+            // The close button in the header does this for screen readers.
+            accessible={false}
+            aria-hidden
+            tabIndex={-1}
             onPress={onClose}
             style={[StyleSheet.absoluteFill, { backgroundColor: theme.colors.overlay }]}
           />
         </Animated.View>
 
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          // The modal is a window of its own, so Android's resize never reaches it.
+          behavior={Platform.OS === 'web' ? undefined : 'padding'}
           style={styles.keyboardWrap}
           pointerEvents="box-none"
         >
           <Animated.View
+            accessibilityViewIsModal
+            role="dialog"
+            aria-label={title}
             entering={SlideInDown.duration(200)}
             exiting={SlideOutDown.duration(180)}
             style={[
@@ -90,7 +89,9 @@ export function Sheet({
                 ]}
               >
                 <View style={{ flex: 1, gap: 2 }}>
-                  <Text variant="title">{title}</Text>
+                  <Text variant="title" accessibilityRole="header">
+                    {title}
+                  </Text>
                   {!!subtitle && (
                     <Text variant="caption" tone="muted">
                       {subtitle}
@@ -120,6 +121,7 @@ export function Sheet({
             )}
           </Animated.View>
         </KeyboardAvoidingView>
+        {open && <ToastViewport />}
       </View>
     </Modal>
   );
@@ -135,6 +137,7 @@ export function ConfirmSheet({
   confirmLabel = 'Delete',
   loading = false,
   tone = 'danger',
+  icon,
 }: {
   open: boolean;
   onClose: () => void;
@@ -144,6 +147,7 @@ export function ConfirmSheet({
   confirmLabel?: string;
   loading?: boolean;
   tone?: 'danger' | 'primary';
+  icon?: keyof typeof Ionicons.glyphMap;
 }) {
   const theme = useTheme();
 
@@ -162,12 +166,12 @@ export function ConfirmSheet({
             }}
           >
             <Ionicons
-              name={tone === 'danger' ? 'trash-outline' : 'help-circle-outline'}
+              name={icon ?? (tone === 'danger' ? 'trash-outline' : 'help-circle-outline')}
               size={24}
               color={tone === 'danger' ? theme.colors.danger : theme.colors.primary}
             />
           </View>
-          <Text variant="title" style={{ textAlign: 'center' }}>
+          <Text variant="title" accessibilityRole="header" style={{ textAlign: 'center' }}>
             {title}
           </Text>
           {!!description && (

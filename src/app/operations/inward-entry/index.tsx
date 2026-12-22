@@ -147,7 +147,7 @@ export default function InwardEntryScreen() {
                     { label: 'Sub-location', value: lookups.subLocationName(item.location_id, item.sub_location_id) },
                   ]}
                   onPress={() =>
-                    router.push(`/operations/inward-entry/bill?grn=${grn._id}&item=${item._id}` as never)
+                    router.push(`/operations/inward-entry/billing/${grn._id}?item=${item._id}` as never)
                   }
                 />
               </Animated.View>

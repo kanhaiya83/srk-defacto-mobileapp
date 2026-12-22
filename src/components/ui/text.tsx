@@ -26,9 +26,7 @@ export function Text({ variant = 'body', tone = 'default', numeric, style, ...re
     inverse: theme.colors.primaryText,
   };
 
-  const numericStyle: TextStyle | undefined = numeric
-    ? { fontVariant: ['tabular-nums'] }
-    : undefined;
+  const numericStyle: TextStyle | undefined = numeric ? { fontVariant: ['tabular-nums'] } : undefined;
 
   return <RNText style={[theme.typography[variant], { color: color[tone] }, numericStyle, style]} {...rest} />;
 }

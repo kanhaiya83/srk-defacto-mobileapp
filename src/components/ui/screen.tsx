@@ -105,7 +105,7 @@ export function Header({
       )}
 
       <View style={{ flex: 1, gap: 1 }}>
-        <Text variant={large ? 'display' : 'title'} numberOfLines={1}>
+        <Text variant={large ? 'display' : 'title'} numberOfLines={1} accessibilityRole="header">
           {title}
         </Text>
         {!!subtitle && (

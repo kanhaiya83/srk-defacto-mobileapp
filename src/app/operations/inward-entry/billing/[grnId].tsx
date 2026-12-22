@@ -74,7 +74,7 @@ const EXPENSE_FIELDS: { key: keyof Charges; label: string }[] = [
 export default function BillEntryScreen() {
   const theme = useTheme();
   const router = useRouter();
-  const { grn: grnId, item: itemId } = useLocalSearchParams<{ grn: string; item: string }>();
+  const { grnId, item: itemId } = useLocalSearchParams<{ grnId: string; item: string }>();
   const lookups = useMasterLookups();
 
   const grns = useGenerateGrnEntries();

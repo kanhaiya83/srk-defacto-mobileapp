@@ -22,7 +22,7 @@ import { Text } from '@/components/ui/text';
 import { toast } from '@/components/ui/toast';
 import { useMasterLookups } from '@/features/operations/lookups';
 import { useModulePermissions } from '@/hooks/use-permissions';
-import { formatDate, formatNumber, refId } from '@/lib/format';
+import { formatDate, formatNumber, refId, today } from '@/lib/format';
 import { useTheme } from '@/theme';
 
 type Tab = 'summary' | 'entries';
@@ -177,7 +177,7 @@ export default function BagStockScreen() {
           icon="create-outline"
           label="Adjust"
           onPress={() =>
-            setForm({ bag_type_config_id: '', qty: '', status: 'EMPTY', date: new Date().toISOString().slice(0, 10), remarks: '' })
+            setForm({ bag_type_config_id: '', qty: '', status: 'EMPTY', date: today(), remarks: '' })
           }
         />
       )}

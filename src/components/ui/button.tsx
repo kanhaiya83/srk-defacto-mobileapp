@@ -59,7 +59,8 @@ export function Button({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityState={{ disabled: isDisabled, busy: loading }}
+      aria-disabled={isDisabled}
+      aria-busy={loading}
       disabled={isDisabled}
       onPress={() => {
         if (!silent && Platform.OS !== 'web') void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -86,7 +87,7 @@ export function Button({
       ]}
     >
       {loading ? (
-        <ActivityIndicator size="small" color={fg} />
+        <ActivityIndicator size="small" color={fg} aria-hidden />
       ) : (
         <View style={[styles.content, { gap: theme.spacing.sm }]}>
           {icon && iconPosition === 'left' && <Ionicons name={icon} size={iconSize} color={fg} />}
@@ -128,7 +129,7 @@ export function IconButton({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ disabled }}
+      aria-disabled={disabled}
       disabled={disabled}
       hitSlop={6}
       onPress={() => {

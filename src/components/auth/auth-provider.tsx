@@ -2,11 +2,26 @@ import { useRouter, useSegments } from 'expo-router';
 import { useEffect, useRef, type ReactNode } from 'react';
 
 import { authApi } from '@/api/auth-api';
-import { setPasswordChangeRequiredHandler, setSessionExpiredHandler } from '@/api/request';
+import { isSessionRejected, setPasswordChangeRequiredHandler, setSessionExpiredHandler } from '@/api/request';
 import { Loading } from '@/components/ui/feedback';
 import { Screen } from '@/components/ui/screen';
 import { sessionStorage } from '@/lib/session-storage';
 import { useAuthStore } from '@/store/auth-store';
+
+const RETRY_DELAYS_MS = [1000, 3000];
+
+/** A dropped connection or a busy server must not look like a sign-out. */
+const refreshWithRetry = async () => {
+  for (const delay of RETRY_DELAYS_MS) {
+    try {
+      return await authApi.refresh();
+    } catch (error) {
+      if (isSessionRejected(error)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+  return authApi.refresh();
+};
 
 /**
  * Restores the session on launch and keeps navigation in sync with it.
@@ -47,11 +62,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setSession(storedUser, storedToken);
           try {
             setUser(await authApi.me());
-          } catch {
-            clearSession();
+          } catch (error) {
+            // Only a refused session signs the user out. Offline, rate limited or
+            // a server fault leaves them signed in; the next request tries again.
+            if (isSessionRejected(error)) clearSession();
           }
         } else {
-          const { accessToken, user: freshUser } = await authApi.refresh();
+          const { accessToken, user: freshUser } = await refreshWithRetry();
           setSession(freshUser, accessToken);
         }
       } catch {
@@ -82,7 +99,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (isInitializing) return;
 
     const inAuthGroup = segments[0] === '(auth)';
-    const onChangePassword = segments.includes('change-password');
+    const onChangePassword = segments[0] === 'change-password';
 
     if (!isAuthenticated && !inAuthGroup) {
       router.replace('/login');

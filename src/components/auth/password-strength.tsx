@@ -39,7 +39,12 @@ export function PasswordStrength({ value }: { value: string }) {
         {PASSWORD_RULES.map((rule) => {
           const ok = rule.test(value);
           return (
-            <View key={rule.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <View
+              key={rule.label}
+              accessible
+              accessibilityLabel={`${rule.label}, ${ok ? 'met' : 'not met yet'}`}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}
+            >
               <Ionicons
                 name={ok ? 'checkmark-circle' : 'ellipse-outline'}
                 size={14}

@@ -30,6 +30,7 @@ import {
 } from '@/features/operations/vehicle';
 import { useModulePermissions } from '@/hooks/use-permissions';
 import { formatDate, formatNumber, refId, today } from '@/lib/format';
+import { istDayOf } from '@/lib/ist-date';
 import { useTheme } from '@/theme';
 
 interface FormState {
@@ -111,7 +112,7 @@ export function WboScreen({ mode }: { mode: 'empty' | 'loaded' }) {
     setForm({
       id: entry._id,
       wbo_id: entry.wbo_id,
-      date: entry.date ? String(entry.date).slice(0, 10) : today(),
+      date: entry.date ? istDayOf(entry.date) : today(),
       vehicle_no: entry.vehicle_no ?? '',
       driver_name: entry.driver_name ?? '',
       mobile_no: entry.mobile_no ?? '',

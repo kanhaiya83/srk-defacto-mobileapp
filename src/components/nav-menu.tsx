@@ -7,7 +7,7 @@ import Animated, { FadeInDown } from 'react-native-reanimated';
 import { EmptyState } from './ui/feedback';
 import { SearchBar } from './ui/misc';
 import { Text } from './ui/text';
-import type { NavItem } from '@/config/navigation';
+import { permissionsFor, type NavItem } from '@/config/navigation';
 import { usePermissions } from '@/hooks/use-permissions';
 import { useTheme } from '@/theme';
 
@@ -18,16 +18,19 @@ import { useTheme } from '@/theme';
  * lead to "access denied" teaches people to distrust the app. With ~35
  * destinations the filter box earns its place; it is hidden below eight items.
  */
-export function NavMenu({ items, searchPlaceholder = 'Find a screen…' }: { items: NavItem[]; searchPlaceholder?: string }) {
+export function NavMenu({
+  items,
+  searchPlaceholder = 'Find a screen…',
+}: {
+  items: NavItem[];
+  searchPlaceholder?: string;
+}) {
   const theme = useTheme();
   const router = useRouter();
-  const { can } = usePermissions();
+  const { canAny } = usePermissions();
   const [query, setQuery] = useState('');
 
-  const permitted = useMemo(
-    () => items.filter((item) => can(item.permission ?? `${item.module}:read`)),
-    [items, can]
-  );
+  const permitted = useMemo(() => items.filter((item) => canAny(...permissionsFor(item))), [items, canAny]);
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -56,11 +59,19 @@ export function NavMenu({ items, searchPlaceholder = 'Find a screen…' }: { ite
       {permitted.length > 8 && <SearchBar value={query} onChange={setQuery} placeholder={searchPlaceholder} />}
 
       {visible.length === 0 ? (
-        <EmptyState icon="search-outline" title="No matches" description={`Nothing matched “${query.trim()}”.`} compact />
+        <EmptyState
+          icon="search-outline"
+          title="No matches"
+          description={`Nothing matched “${query.trim()}”.`}
+          compact
+        />
       ) : (
         <View style={{ gap: theme.spacing.sm }}>
           {visible.map((item, index) => (
-            <Animated.View key={item.path} entering={index < 12 ? FadeInDown.delay(index * 18).duration(200) : undefined}>
+            <Animated.View
+              key={item.path}
+              entering={index < 12 ? FadeInDown.delay(index * 18).duration(200) : undefined}
+            >
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={item.label}

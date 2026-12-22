@@ -1,23 +1,20 @@
 /** Formatting helpers shared by every screen. Mirrors the web client's `lib/utils`. */
 
+import { IST_TIME_ZONE, todayIST } from './ist-date';
+
 export const EM_DASH = '—';
 
-/** `YYYY-MM-DD` in *local* time — never `toISOString`, which shifts the day. */
-export function toISODate(date: Date): string {
-  const y = date.getFullYear();
-  const m = `${date.getMonth() + 1}`.padStart(2, '0');
-  const d = `${date.getDate()}`.padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
+const IST = { timeZone: IST_TIME_ZONE } as const;
 
-export const today = () => toISODate(new Date());
+/** Today as the business counts it: the IST calendar day. */
+export const today = () => todayIST();
 
-/** "03 Aug 26" */
+/** "03 Aug 26", on the IST day the date filters use, whatever zone the phone is set to. */
 export function formatDate(value?: string | Date | null): string {
   if (!value) return EM_DASH;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return EM_DASH;
-  return date.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' });
+  return date.toLocaleDateString('en-IN', { ...IST, day: '2-digit', month: 'short', year: '2-digit' });
 }
 
 /** "03 Aug 26, 02:30 pm" — matches the web Created/Updated columns. */
@@ -26,6 +23,7 @@ export function formatDateTime(value?: string | Date | null): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return EM_DASH;
   return date.toLocaleString('en-IN', {
+    ...IST,
     day: '2-digit',
     month: 'short',
     year: '2-digit',

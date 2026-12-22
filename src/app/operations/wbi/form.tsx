@@ -32,6 +32,7 @@ import {
 } from '@/features/operations/vehicle';
 import { useSyncedState } from '@/hooks/use-synced-state';
 import { formatNumber, today } from '@/lib/format';
+import { istDayOf } from '@/lib/ist-date';
 import { useTheme } from '@/theme';
 
 interface FormState {
@@ -107,7 +108,7 @@ export default function WbiFormScreen() {
       if (editItem) {
         return {
           wbi_id: editItem.wbi_id,
-          date: editItem.date ? String(editItem.date).slice(0, 10) : today(),
+          date: editItem.date ? istDayOf(editItem.date) : today(),
           vehicle_no: editItem.vehicle_no ?? '',
           driver_name: editItem.driver_name ?? '',
           mobile_no: editItem.mobile_no ?? '',

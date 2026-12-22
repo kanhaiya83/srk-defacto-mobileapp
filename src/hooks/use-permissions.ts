@@ -2,6 +2,13 @@ import { useCallback } from "react";
 import { useAuthStore } from "@/store/auth-store";
 import type { Action, Permission } from "@/types/auth";
 
+/** Role permission that limits memos to live camera / microphone capture. */
+export const CAMERA_ONLY_PERMISSION = "memo-camera-only:read";
+
+/** True when this user may only add photos, videos and voice notes taken live. Never for a Super Admin. */
+export const useCameraOnly = () =>
+  useAuthStore((s) => !!s.user && !s.user.isSuperAdmin && s.user.permissions.includes(CAMERA_ONLY_PERMISSION));
+
 /**
  * Permission helpers for components.
  *

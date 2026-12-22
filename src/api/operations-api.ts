@@ -1,5 +1,18 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import request from './request';
+import { toQueryString, type DateRangeQuery } from '@/lib/date-range';
+
+/**
+ * Lists that can be narrowed to a date range take an optional `range`.
+ * Without one, the key and URL are exactly the plain list's, so every
+ * dropdown and lookup that reads the whole list keeps sharing that cache.
+ * Mutations invalidate `[base]`, which covers the ranged keys too.
+ */
+const rangedKey = (base: string, range?: DateRangeQuery | null) => (range ? [base, 'range', range] : [base]);
+const rangedUrl = (url: string, range?: DateRangeQuery | null) => {
+  const qs = toQueryString(range);
+  return qs ? `${url}?${qs}` : url;
+};
 
 export interface InwardWeighBridgeEntry {
   _id: string;
@@ -21,6 +34,7 @@ export interface InwardWeighBridgeEntry {
   is_deletable: boolean;
   weigh_bridge_id: string;
   slip_number: string;
+  no_weighbridge?: boolean;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -50,6 +64,8 @@ export interface GenerateGrnEntry {
   date: string;
   is_mutable: boolean;
   is_deletable: boolean;
+  /** Set by the server once inward entries (stock) exist; the GRN and its bills are then locked. */
+  inward_created?: boolean;
   entries: GenerateGrnEntryItem[];
   createdAt?: string;
   updatedAt?: string;
@@ -158,11 +174,27 @@ export interface InwardEntry {
 }
 
 // StockLedger Types
+export type OriginSource = 'INWARD' | 'LOT_OUTPUT' | 'OTHER';
+
+export const originSourceLabel = (source?: string) =>
+  source === 'INWARD' ? 'Inward' : source === 'LOT_OUTPUT' ? 'Lot output' : source === 'OTHER' ? 'Other' : '';
+
 export interface StockLedgerEntry {
   _id: string;
   source_type: 'INWARD' | 'LOT_OUTPUT' | 'TRANSFER' | 'INITIAL_STOCK';
+  /** Where the goods originally came from. A transfer keeps this. */
+  origin_source?: OriginSource;
   inward_id?: any;
   lot_id?: any;
+  /** Set for opening stock: its InitialStock entry and grade line. */
+  initial_stock_id?: any;
+  initial_stock_line_id?: string;
+  /** The lot number opening stock carried before it was entered; kept on transfers made from it. */
+  lot_ref?: string;
+  /** Inward stock only: the parties on the bills it was made from. */
+  supplier_ids?: string[];
+  /** Names matching `supplier_ids`, position by position. */
+  supplier_names?: string[];
   lot_output_index?: number;
   transfer_id?: any;
   transfer_from_id?: any;
@@ -194,6 +226,8 @@ export interface StockLedgerEntry {
   available_weight: number;
   weight_per_bag: number;
   rate_per_kg: number;
+  /** When the goods entered stock; for transferred entries, the date of the stock they came from. */
+  stock_since?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -223,24 +257,78 @@ const STOCK_LEDGER_HISTORY = 'stock-ledger-history';
 const STOCK_LEDGER_TXNS_BY_REF = 'stock-ledger-txns-by-ref';
 
 // Initial Stock Types
-export interface InitialStockEntry {
+/** One grade of an opening-stock entry; its own stock row (IS-<entry>-<line>). */
+export interface InitialStockLine {
   _id: string;
-  stock_no: number;
-  date: string;
-  commodity_id: any;
+  line_no: number;
   grade_id: any;
   bag_type_id: any;
-  company_group_id: any;
-  company_id?: any;
-  location_id: any;
-  sub_location_id: string;
   bags: number;
   weight: number;
   amount: number;
   remarks?: string;
   stock_ledger_id?: any;
+}
+
+/** Opening stock: one old lot of one commodity, company and warehouse spot, with a line per grade. */
+export interface InitialStockEntry {
+  _id: string;
+  stock_no: number;
+  date: string;
+  /** The lot number this stock carried before it was entered. */
+  lot_ref: string;
+  commodity_id: any;
+  company_group_id: any;
+  company_id: any;
+  location_id: any;
+  sub_location_id: string;
+  /** Where this opening stock came from. */
+  source?: OriginSource;
+  /** About the whole entry; each line has its own remark too. */
+  remarks?: string;
+  lines: InitialStockLine[];
   createdAt?: string;
   updatedAt?: string;
+}
+
+export interface InitialStockLineInput {
+  _id?: string;
+  grade_id: string;
+  bag_type_id: string;
+  bags: number;
+  weight: number;
+  amount: number;
+  remarks?: string;
+}
+
+export interface InitialStockCreateInput {
+  date: string;
+  lot_ref: string;
+  commodity_id: string;
+  company_group_id: string;
+  company_id: string;
+  location_id: string;
+  sub_location_id: string;
+  source: OriginSource;
+  remarks?: string;
+  lines: InitialStockLineInput[];
+  /** Save even though another entry already uses this lot number. */
+  confirm_duplicate_lot_ref?: boolean;
+}
+
+export interface InitialStockUpdateInput {
+  lot_ref?: string;
+  source?: OriginSource;
+  remarks?: string;
+  lines?: InitialStockLineInput[];
+  confirm_duplicate_lot_ref?: boolean;
+}
+
+export interface DuplicateLotRef {
+  _id: string;
+  stock_no: number;
+  lot_ref: string;
+  date: string;
 }
 
 const INITIAL_STOCKS = 'initial-stocks';
@@ -270,12 +358,12 @@ export interface BagStockManualEntry {
   updatedAt?: string;
 }
 
-export const useInwardWeighBridgeEntries = () => {
-  return useQuery({
-    queryKey: [INWARD_WEIGH_BRIDGE_ENTRIES],
-    queryFn: () => request.get<InwardWeighBridgeEntry[]>('/api/inward-weigh-bridge-entries').then(res => res.data),
+export const useInwardWeighBridgeEntries = (range?: DateRangeQuery | null) =>
+  useQuery({
+    queryKey: rangedKey(INWARD_WEIGH_BRIDGE_ENTRIES, range),
+    queryFn: () => request.get<InwardWeighBridgeEntry[]>(rangedUrl('/api/inward-weigh-bridge-entries', range)).then(res => res.data),
+    placeholderData: keepPreviousData,
   });
-};
 
 export const useInwardWeighBridgeEntry = (id: string) => {
   return useQuery({
@@ -309,12 +397,12 @@ export const useDeleteInwardWeighBridgeEntry = () => {
   });
 };
 
-export const useGenerateGrnEntries = () => {
-  return useQuery({
-    queryKey: [GENERATE_GRN_ENTRIES],
-    queryFn: () => request.get<GenerateGrnEntry[]>('/api/generate-grn-entries').then(res => res.data),
+export const useGenerateGrnEntries = (range?: DateRangeQuery | null) =>
+  useQuery({
+    queryKey: rangedKey(GENERATE_GRN_ENTRIES, range),
+    queryFn: () => request.get<GenerateGrnEntry[]>(rangedUrl('/api/generate-grn-entries', range)).then(res => res.data),
+    placeholderData: keepPreviousData,
   });
-};
 
 export const useGenerateGrnEntry = (id: string) => {
   return useQuery({
@@ -328,7 +416,11 @@ export const useCreateGenerateGrnEntry = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (data: GenerateGrnEntry) => request.post<GenerateGrnEntry>('/api/generate-grn-entries', data).then(res => res.data),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [GENERATE_GRN_ENTRIES] }),
+    // The server locks / unlocks the weigh bridge entry with the GRN.
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [GENERATE_GRN_ENTRIES] });
+      queryClient.invalidateQueries({ queryKey: [INWARD_WEIGH_BRIDGE_ENTRIES] });
+    },
   });
 };
 
@@ -336,7 +428,11 @@ export const useUpdateGenerateGrnEntry = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, data }: { id: string; data: Partial<GenerateGrnEntry> }) => request.put<GenerateGrnEntry>(`/api/generate-grn-entries/${id}`, data).then(res => res.data),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [GENERATE_GRN_ENTRIES] }),
+    // The server locks / unlocks the weigh bridge entry with the GRN.
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [GENERATE_GRN_ENTRIES] });
+      queryClient.invalidateQueries({ queryKey: [INWARD_WEIGH_BRIDGE_ENTRIES] });
+    },
   });
 };
 
@@ -344,7 +440,11 @@ export const useDeleteGenerateGrnEntry = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => request.delete(`/api/generate-grn-entries/${id}`).then(res => res.data),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [GENERATE_GRN_ENTRIES] }),
+    // The server locks / unlocks the weigh bridge entry with the GRN.
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [GENERATE_GRN_ENTRIES] });
+      queryClient.invalidateQueries({ queryKey: [INWARD_WEIGH_BRIDGE_ENTRIES] });
+    },
   });
 };
 
@@ -414,7 +514,11 @@ export const useUpdateBillEntry = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ id, data }: { id: string; data: Partial<BillEntry> }) => request.put<BillEntry>(`/api/bill-entries/${id}`, data).then(res => res.data),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [BILL_ENTRIES] }),
+    // Changing a bill's quantities clears its assignments; changing its amounts re-prices them.
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [BILL_ENTRIES] });
+      queryClient.invalidateQueries({ queryKey: [BILL_ASSIGNMENTS] });
+    },
   });
 };
 
@@ -422,7 +526,11 @@ export const useDeleteBillEntry = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => request.delete(`/api/bill-entries/${id}`).then(res => res.data),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [BILL_ENTRIES] }),
+    // Deleting a bill also deletes its assignments.
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [BILL_ENTRIES] });
+      queryClient.invalidateQueries({ queryKey: [BILL_ASSIGNMENTS] });
+    },
   });
 };
 
@@ -470,12 +578,12 @@ export const useDeleteBillAssignmentsByGrn = () => {
   });
 };
 
-export const useInwardEntries = () => {
-  return useQuery({
-    queryKey: [INWARD_ENTRIES],
-    queryFn: () => request.get<InwardEntry[]>('/api/inward-entries').then(res => res.data),
+export const useInwardEntries = (range?: DateRangeQuery | null) =>
+  useQuery({
+    queryKey: rangedKey(INWARD_ENTRIES, range),
+    queryFn: () => request.get<InwardEntry[]>(rangedUrl('/api/inward-entries', range)).then(res => res.data),
+    placeholderData: keepPreviousData,
   });
-};
 
 export const useInwardEntry = (id: string) => {
   return useQuery({
@@ -489,7 +597,12 @@ export const useCreateInwardEntry = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (data: InwardEntry) => request.post<InwardEntry>('/api/inward-entries', data).then(res => res.data),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [INWARD_ENTRIES] }),
+    // Inward entries create stock and lock their GRN (and its bills).
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [INWARD_ENTRIES] });
+      queryClient.invalidateQueries({ queryKey: [GENERATE_GRN_ENTRIES] });
+      queryClient.invalidateQueries({ queryKey: [STOCK_LEDGER] });
+    },
   });
 };
 
@@ -505,7 +618,12 @@ export const useDeleteInwardEntry = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => request.delete(`/api/inward-entries/${id}`).then(res => res.data),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [INWARD_ENTRIES] }),
+    // Inward entries create stock and lock their GRN (and its bills).
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [INWARD_ENTRIES] });
+      queryClient.invalidateQueries({ queryKey: [GENERATE_GRN_ENTRIES] });
+      queryClient.invalidateQueries({ queryKey: [STOCK_LEDGER] });
+    },
   });
 };
 
@@ -540,12 +658,12 @@ export const useBagStockSummary = () => {
   });
 };
 
-export const useBagStockManualEntries = () => {
-  return useQuery({
-    queryKey: [BAG_STOCK_MANUAL_ENTRIES],
-    queryFn: () => request.get<BagStockManualEntry[]>('/api/bag-stock/manual-entries').then(res => res.data),
+export const useBagStockManualEntries = (range?: DateRangeQuery | null) =>
+  useQuery({
+    queryKey: rangedKey(BAG_STOCK_MANUAL_ENTRIES, range),
+    queryFn: () => request.get<BagStockManualEntry[]>(rangedUrl('/api/bag-stock/manual-entries', range)).then(res => res.data),
+    placeholderData: keepPreviousData,
   });
-};
 
 export const useCreateBagStockManualEntry = () => {
   const queryClient = useQueryClient();
@@ -620,7 +738,12 @@ export interface LotOutput {
 
 export interface Lot {
   _id: string;
-  lot_no: number;
+  /** Follows the pre-lot: "12" for Pre-Lot 12's first lot, then "12-2", "12-3". */
+  lot_no: string;
+  /** The pre-lot's number. */
+  prelot_no?: number;
+  /** 1 for the pre-lot's first lot, 2 for "12-2", … */
+  lot_seq?: number;
   date: string;
   prelot_id: string;
   commodity_id: string;
@@ -639,21 +762,71 @@ export interface Lot {
   avg_output_rate_per_kg?: number;
   weight_difference?: number;
   amount_difference?: number;
+  /** Input bags not yet accounted for by output or waste. */
+  pending_bags?: number;
+  /** Input weight not yet out as output. */
+  pending_weight?: number;
+  /** (output + waste bags) / input bags, 0-100. */
+  processed_pct?: number;
+  /** How much of this lot's pre-lot the live lots have used, and what's left. */
+  prelot_balance?: PreLotBalance | null;
   remarks?: string;
   createdAt?: string;
   updatedAt?: string;
 }
 
+export interface PreLotBalance {
+  allocated_bags: number;
+  allocated_weight: number;
+  consumed_bags: number;
+  consumed_weight: number;
+  remaining_bags: number;
+  remaining_weight: number;
+}
+
+/** One change to a pre-lot allocation, lot input or lot output row. Never edited or deleted. */
+export interface LotActivity {
+  _id: string;
+  kind: 'PRELOT_ALLOCATION' | 'LOT_INPUT' | 'LOT_OUTPUT';
+  action: 'ADD' | 'UPDATE' | 'REMOVE' | 'RELEASE';
+  prelot_id: string;
+  lot_id?: { _id: string; lot_no: string; is_deleted?: boolean } | string | null;
+  row_id?: string;
+  stock_ledger_id?: string;
+  entry_no?: string;
+  grade_id?: { _id: string; grade_name: string } | string | null;
+  bag_type_id?: string;
+  bags: number;
+  weight: number;
+  amount?: number;
+  prev_bags: number;
+  prev_weight: number;
+  prev_amount?: number;
+  row_date?: string;
+  username?: string;
+  remarks?: string;
+  createdAt: string;
+}
+
 const PRE_LOTS = 'pre-lots';
 const LOTS = 'lots';
+const LOT_ACTIVITY = 'lot-activity';
+
+/** History of a pre-lot (its allocations and every lot made from it) or of one lot. */
+export const useLotActivity = (scope: 'pre-lots' | 'lots', id: string | null | undefined) =>
+  useQuery({
+    queryKey: [LOT_ACTIVITY, scope, id],
+    queryFn: () => request.get<LotActivity[]>(`/api/${scope}/${id}/history`).then((res) => res.data),
+    enabled: !!id,
+  });
 
 // PreLot Queries and Mutations
-export const usePreLots = () => {
-  return useQuery({
-    queryKey: [PRE_LOTS],
-    queryFn: () => request.get<PreLot[]>('/api/pre-lots').then(res => res.data),
+export const usePreLots = (range?: DateRangeQuery | null) =>
+  useQuery({
+    queryKey: rangedKey(PRE_LOTS, range),
+    queryFn: () => request.get<PreLot[]>(rangedUrl('/api/pre-lots', range)).then(res => res.data),
+    placeholderData: keepPreviousData,
   });
-};
 
 export const usePreLot = (id: string) => {
   return useQuery({
@@ -671,6 +844,7 @@ export const useCreatePreLot = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [PRE_LOTS] });
       queryClient.invalidateQueries({ queryKey: [STOCK_LEDGER] });
+      queryClient.invalidateQueries({ queryKey: [LOT_ACTIVITY] });
     },
   });
 };
@@ -683,6 +857,7 @@ export const useUpdatePreLot = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [PRE_LOTS] });
       queryClient.invalidateQueries({ queryKey: [STOCK_LEDGER] });
+      queryClient.invalidateQueries({ queryKey: [LOT_ACTIVITY] });
     },
   });
 };
@@ -694,17 +869,18 @@ export const useDeletePreLot = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [PRE_LOTS] });
       queryClient.invalidateQueries({ queryKey: [STOCK_LEDGER] });
+      queryClient.invalidateQueries({ queryKey: [LOT_ACTIVITY] });
     },
   });
 };
 
 // Lot Queries and Mutations
-export const useLots = () => {
-  return useQuery({
-    queryKey: [LOTS],
-    queryFn: () => request.get<Lot[]>('/api/lots').then(res => res.data),
+export const useLots = (range?: DateRangeQuery | null) =>
+  useQuery({
+    queryKey: rangedKey(LOTS, range),
+    queryFn: () => request.get<Lot[]>(rangedUrl('/api/lots', range)).then(res => res.data),
+    placeholderData: keepPreviousData,
   });
-};
 
 export const useLotOutputBagsCheck = (lotId: string) => {
   return useQuery({
@@ -743,11 +919,14 @@ export const useLot = (id: string) => {
 export const useCreateLot = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (data: Omit<Lot, '_id' | 'lot_no' | 'total_input_bags' | 'avg_input_rate' | 'total_output_bags' | 'total_output_weight' | 'total_output_amount' | 'avg_output_rate_per_kg' | 'createdAt' | 'updatedAt'>) =>
+    mutationFn: (data: Omit<Lot, '_id' | 'lot_no' | 'prelot_no' | 'lot_seq' | 'total_input_bags' | 'avg_input_rate' | 'total_output_bags' | 'total_output_weight' | 'total_output_amount' | 'avg_output_rate_per_kg' | 'createdAt' | 'updatedAt'>) =>
       request.post<Lot>('/api/lots', data).then(res => res.data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [LOTS] });
+      // A lot's inputs change what is left in its pre-lot.
+      queryClient.invalidateQueries({ queryKey: [PRE_LOTS] });
       queryClient.invalidateQueries({ queryKey: [STOCK_LEDGER] });
+      queryClient.invalidateQueries({ queryKey: [LOT_ACTIVITY] });
     },
   });
 };
@@ -759,7 +938,10 @@ export const useUpdateLot = () => {
       request.put<Lot>(`/api/lots/${id}`, data).then(res => res.data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [LOTS] });
+      // A lot's inputs change what is left in its pre-lot.
+      queryClient.invalidateQueries({ queryKey: [PRE_LOTS] });
       queryClient.invalidateQueries({ queryKey: [STOCK_LEDGER] });
+      queryClient.invalidateQueries({ queryKey: [LOT_ACTIVITY] });
     },
   });
 };
@@ -768,7 +950,15 @@ export const useDeleteLot = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => request.delete(`/api/lots/${id}`).then(res => res.data),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: [LOTS] }),
+    // Deleting a lot returns its consumption to the pre-lot, removes its
+    // output stock and frees its machine.
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [LOTS] });
+      queryClient.invalidateQueries({ queryKey: [PRE_LOTS] });
+      queryClient.invalidateQueries({ queryKey: [STOCK_LEDGER] });
+      queryClient.invalidateQueries({ queryKey: [LOT_ACTIVITY] });
+      queryClient.invalidateQueries({ queryKey: ['machines'] });
+    },
   });
 };
 
@@ -777,9 +967,13 @@ export const useCompleteLot = () => {
   return useMutation({
     mutationFn: (id: string) =>
       request.post<Lot>(`/api/lots/${id}/complete`).then((res) => res.data),
+    // Completion releases unused pre-lot allocation and the machine lock.
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [LOTS] });
+      queryClient.invalidateQueries({ queryKey: [PRE_LOTS] });
       queryClient.invalidateQueries({ queryKey: [STOCK_LEDGER] });
+      queryClient.invalidateQueries({ queryKey: [LOT_ACTIVITY] });
+      queryClient.invalidateQueries({ queryKey: ['machines'] });
     },
   });
 };
@@ -793,16 +987,16 @@ export interface PreOutwardAllocation {
   allocated_weight: number;
   date?: string;
   // Enriched
-  source_type?: 'INWARD' | 'LOT_OUTPUT';
+  source_type?: 'INWARD' | 'LOT_OUTPUT' | 'TRANSFER' | 'INITIAL_STOCK';
   entry_no?: string;
   original_bags?: number;
   weight_per_bag?: number;
   rate_per_kg?: number;
   dispatched_bags?: number;
   remaining_bags?: number;
+  remaining_weight?: number;
   effective_weight_per_bag?: number;
-  has_company_id?: boolean;
-  inward_company_id?: any; // populated company for INWARD entries
+  inward_company_id?: any; // the stock's own company (populated), null when the whole group holds it
 }
 
 export interface PreOutward {
@@ -810,6 +1004,7 @@ export interface PreOutward {
   preout_no: number;
   date: string;
   company_group_id: any;
+  sale_order_id?: any;
   commodities?: { _id: string; commodity_name: string }[];
   allocations: PreOutwardAllocation[];
   total_bags_allocated?: number;
@@ -822,10 +1017,11 @@ export interface PreOutward {
 
 const PRE_OUTWARDS = 'pre-outwards';
 
-export const usePreOutwards = () =>
+export const usePreOutwards = (range?: DateRangeQuery | null) =>
   useQuery({
-    queryKey: [PRE_OUTWARDS],
-    queryFn: () => request.get<PreOutward[]>('/api/pre-outwards').then(res => res.data),
+    queryKey: rangedKey(PRE_OUTWARDS, range),
+    queryFn: () => request.get<PreOutward[]>(rangedUrl('/api/pre-outwards', range)).then(res => res.data),
+    placeholderData: keepPreviousData,
   });
 
 export const usePreOutward = (id: string) =>
@@ -914,10 +1110,11 @@ export interface OutwardEntry {
 
 const OUTWARDS = 'outwards';
 
-export const useOutwards = () =>
+export const useOutwards = (range?: DateRangeQuery | null) =>
   useQuery({
-    queryKey: [OUTWARDS],
-    queryFn: () => request.get<OutwardEntry[]>('/api/outwards').then(res => res.data),
+    queryKey: rangedKey(OUTWARDS, range),
+    queryFn: () => request.get<OutwardEntry[]>(rangedUrl('/api/outwards', range)).then(res => res.data),
+    placeholderData: keepPreviousData,
   });
 
 export const useOutward = (id: string) =>
@@ -930,12 +1127,13 @@ export const useOutward = (id: string) =>
 export const useCreateOutward = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (data: { date: string; preoutward_id: string; dispatches: Omit<OutwardDispatch, '_id' | 'source_type' | 'entry_no' | 'weight_per_bag' | 'rate_per_kg'>[]; remarks?: string }) =>
+    mutationFn: (data: { date: string; preoutward_id: string; dispatches: Omit<OutwardDispatch, '_id' | 'source_type' | 'entry_no' | 'weight_per_bag' | 'rate_per_kg'>[]; remarks?: string; mark_sale_order_completed?: boolean }) =>
       request.post<OutwardEntry>('/api/outwards', data).then(res => res.data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [OUTWARDS] });
       queryClient.invalidateQueries({ queryKey: [PRE_OUTWARDS] });
       queryClient.invalidateQueries({ queryKey: [STOCK_LEDGER] });
+      queryClient.invalidateQueries({ queryKey: [SALE_ORDERS] });
     },
   });
 };
@@ -943,12 +1141,13 @@ export const useCreateOutward = () => {
 export const useUpdateOutward = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, data }: { id: string; data: { date?: string; dispatches: Omit<OutwardDispatch, '_id' | 'preoutward_id' | 'source_type' | 'entry_no' | 'weight_per_bag' | 'rate_per_kg'>[]; remarks?: string } }) =>
+    mutationFn: ({ id, data }: { id: string; data: { date?: string; dispatches: Omit<OutwardDispatch, '_id' | 'preoutward_id' | 'source_type' | 'entry_no' | 'weight_per_bag' | 'rate_per_kg'>[]; remarks?: string; mark_sale_order_completed?: boolean } }) =>
       request.put<OutwardEntry>(`/api/outwards/${id}`, data).then(res => res.data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [OUTWARDS] });
       queryClient.invalidateQueries({ queryKey: [PRE_OUTWARDS] });
       queryClient.invalidateQueries({ queryKey: [STOCK_LEDGER] });
+      queryClient.invalidateQueries({ queryKey: [SALE_ORDERS] });
     },
   });
 };
@@ -961,6 +1160,7 @@ export const useDeleteOutward = () => {
       queryClient.invalidateQueries({ queryKey: [OUTWARDS] });
       queryClient.invalidateQueries({ queryKey: [PRE_OUTWARDS] });
       queryClient.invalidateQueries({ queryKey: [STOCK_LEDGER] });
+      queryClient.invalidateQueries({ queryKey: [SALE_ORDERS] });
     },
   });
 };
@@ -970,6 +1170,7 @@ export const useDeleteOutward = () => {
 export interface OutwardWeighBridgeEntry {
   _id: string;
   wbo_id: string;
+  slip_number: string;
   outward_id: any;
   date: string;
   vehicle_no: string;
@@ -991,10 +1192,11 @@ export interface OutwardWeighBridgeEntry {
 
 const OUTWARD_WEIGH_BRIDGE = 'outward-weigh-bridge-entries';
 
-export const useOutwardWeighBridgeEntries = () =>
+export const useOutwardWeighBridgeEntries = (range?: DateRangeQuery | null) =>
   useQuery({
-    queryKey: [OUTWARD_WEIGH_BRIDGE],
-    queryFn: () => request.get<OutwardWeighBridgeEntry[]>('/api/outward-weigh-bridge-entries').then(res => res.data),
+    queryKey: rangedKey(OUTWARD_WEIGH_BRIDGE, range),
+    queryFn: () => request.get<OutwardWeighBridgeEntry[]>(rangedUrl('/api/outward-weigh-bridge-entries', range)).then(res => res.data),
+    placeholderData: keepPreviousData,
   });
 
 export const useOutwardWeighBridgeEntry = (id: string) =>
@@ -1134,6 +1336,8 @@ export interface SaleOrder {
   date: string;
   delivery_by_date?: string;
   is_completed: boolean;
+  has_outward?: boolean;
+  outward_count?: number;
   vendor_id: any;
   orders: SaleOrderOrder[];
   createdAt?: string;
@@ -1142,10 +1346,11 @@ export interface SaleOrder {
 
 const SALE_ORDERS = 'sale-orders';
 
-export const useSaleOrders = () =>
+export const useSaleOrders = (range?: DateRangeQuery | null) =>
   useQuery({
-    queryKey: [SALE_ORDERS],
-    queryFn: () => request.get<SaleOrder[]>('/api/sale-orders').then(res => res.data),
+    queryKey: rangedKey(SALE_ORDERS, range),
+    queryFn: () => request.get<SaleOrder[]>(rangedUrl('/api/sale-orders', range)).then(res => res.data),
+    placeholderData: keepPreviousData,
   });
 
 export const useSaleOrder = (id: string) =>
@@ -1203,23 +1408,19 @@ export interface StockTransfer {
 
   bags: number;
   weight: number;
+  /** Value moved with this row, at the source stock's rate per kg. */
+  amount?: number;
+  /** Kilograms per bag. */
+  avg_weight?: number;
+  /** Rupees per kg. */
+  avg_rate?: number;
+  /** The truck's challan. Transfers made before challans existed have none. */
+  challan_id?: { _id: string; challan_no: number; book_no?: string; vehicle_no?: string } | string | null;
   remarks?: string;
   cancelled_at?: string;
   cancelled_reason?: string;
   createdAt?: string;
   updatedAt?: string;
-}
-
-export interface CreateStockTransferInput {
-  from_stock_ledger_id: string;
-  bags: number;
-  weight?: number;
-  to_company_id?: string;
-  to_company_group_id: string;
-  to_location_id: string;
-  to_sub_location_id: string;
-  date?: string;
-  remarks?: string;
 }
 
 const STOCK_TRANSFERS = 'stock-transfers';
@@ -1229,11 +1430,13 @@ export const useStockTransfers = (params?: {
   to_company_group_id?: string;
   status?: string;
   from_stock_ledger_id?: string;
+  range?: DateRangeQuery | null;
 }) => {
   return useQuery({
     queryKey: [STOCK_TRANSFERS, params],
+    placeholderData: keepPreviousData,
     queryFn: () => {
-      const searchParams = new URLSearchParams();
+      const searchParams = new URLSearchParams(toQueryString(params?.range));
       if (params?.from_company_group_id) searchParams.set('from_company_group_id', params.from_company_group_id);
       if (params?.to_company_group_id) searchParams.set('to_company_group_id', params.to_company_group_id);
       if (params?.status) searchParams.set('status', params.status);
@@ -1252,19 +1455,6 @@ export const useStockTransfer = (id: string) => {
   });
 };
 
-export const useCreateStockTransfer = () => {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (data: CreateStockTransferInput) =>
-      request.post<StockTransfer>('/api/stock-transfers', data).then(res => res.data),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [STOCK_TRANSFERS] });
-      queryClient.invalidateQueries({ queryKey: [STOCK_LEDGER] });
-    },
-  });
-};
-
-
 export const useCancelStockTransfer = () => {
   const queryClient = useQueryClient();
   return useMutation({
@@ -1272,19 +1462,152 @@ export const useCancelStockTransfer = () => {
       request.post<{ message: string; transfer: StockTransfer }>(`/api/stock-transfers/${id}/cancel`, { reason }).then(res => res.data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [STOCK_TRANSFERS] });
+      queryClient.invalidateQueries({ queryKey: [TRANSFER_CHALLANS] });
       queryClient.invalidateQueries({ queryKey: [STOCK_LEDGER] });
+    },
+  });
+};
+
+// ─── Transfer Challans ────────────────────────────────────────────────────────
+
+/** Vehicle and kanta details of a transfer challan — the editable part. */
+export interface TransferChallanHeader {
+  book_no?: string;
+  vehicle_no?: string;
+  driver_name?: string;
+  mobile_no?: string;
+  eway_no?: string;
+  transporter?: string;
+  bilty_no?: string;
+  no_weighbridge: boolean;
+  weigh_bridge_id?: string;
+  slip_number?: string;
+  weight_fully_loaded?: number;
+  empty_weight?: number;
+  /** null: worked out from the bags. */
+  less_bardana?: number | null;
+  remarks?: string;
+}
+
+export interface TransferChallanTotals {
+  bags: number;
+  sheet_weight: number;
+  amount: number;
+  /** Kilograms per bag across the active rows. */
+  avg_weight: number;
+  /** Rupees per kg, weighted by weight, across the active rows. */
+  avg_rate: number;
+  auto_less_bardana: number;
+  less_bardana: number;
+  /** null when the truck was not weighed. */
+  kanta_weight: number | null;
+  net_weight: number | null;
+  difference: number | null;
+}
+
+export interface TransferChallan extends Omit<TransferChallanHeader, 'weigh_bridge_id'> {
+  _id: string;
+  challan_no: number;
+  date: string;
+  status: 'ACTIVE' | 'CANCELLED';
+  weigh_bridge_id?: { _id: string; name: string } | null;
+  to_company_id?: unknown;
+  to_company_group_id: unknown;
+  to_location_id: unknown;
+  to_sub_location_id: string;
+  transfers: StockTransfer[];
+  totals: TransferChallanTotals;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface CreateTransferChallanInput extends TransferChallanHeader {
+  rows: { from_stock_ledger_id: string; bags: number; weight?: number; date?: string }[];
+  to_company_id?: string;
+  to_company_group_id: string;
+  to_location_id: string;
+  to_sub_location_id: string;
+  date?: string;
+}
+
+export interface VehicleHistoryEntry {
+  _id: string;
+  vehicle_no?: string;
+  driver_name?: string;
+  mobile_no?: string;
+  drivers_license_no?: string;
+  rc_copy_no?: string;
+}
+
+const TRANSFER_CHALLANS = 'transfer-challans';
+
+export const useTransferChallans = (params?: {
+  range?: DateRangeQuery | null;
+  to_company_group_id?: string;
+  to_location_id?: string;
+}) => {
+  return useQuery({
+    queryKey: [TRANSFER_CHALLANS, params],
+    placeholderData: keepPreviousData,
+    queryFn: () => {
+      const searchParams = new URLSearchParams(toQueryString(params?.range));
+      if (params?.to_company_group_id) searchParams.set('to_company_group_id', params.to_company_group_id);
+      if (params?.to_location_id) searchParams.set('to_location_id', params.to_location_id);
+      const qs = searchParams.toString();
+      return request.get<TransferChallan[]>(`/api/transfer-challans${qs ? `?${qs}` : ''}`).then(res => res.data);
+    },
+  });
+};
+
+export const useTransferChallan = (id: string) => {
+  return useQuery({
+    queryKey: [TRANSFER_CHALLANS, id],
+    queryFn: () => request.get<TransferChallan>(`/api/transfer-challans/${id}`).then(res => res.data),
+    enabled: !!id,
+  });
+};
+
+/** Drivers and vehicles from WBI, WBO and earlier challans, newest first. */
+export const useTransferVehicleHistory = () => {
+  return useQuery({
+    queryKey: [TRANSFER_CHALLANS, 'vehicle-history'],
+    queryFn: () => request.get<VehicleHistoryEntry[]>('/api/transfer-challans/vehicle-history').then(res => res.data),
+  });
+};
+
+export const useCreateTransferChallan = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (data: CreateTransferChallanInput) =>
+      request.post<TransferChallan>('/api/transfer-challans', data).then(res => res.data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [TRANSFER_CHALLANS] });
+      queryClient.invalidateQueries({ queryKey: [STOCK_TRANSFERS] });
+      queryClient.invalidateQueries({ queryKey: [STOCK_LEDGER] });
+    },
+  });
+};
+
+export const useUpdateTransferChallan = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, data }: { id: string; data: Partial<TransferChallanHeader> }) =>
+      request.put<TransferChallan>(`/api/transfer-challans/${id}`, data).then(res => res.data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [TRANSFER_CHALLANS] });
+      queryClient.invalidateQueries({ queryKey: [STOCK_TRANSFERS] });
     },
   });
 };
 
 // ─── Initial Stock ───────────────────────────────────────────────────────────
 
-export const useInitialStocks = () => {
-  return useQuery({
-    queryKey: [INITIAL_STOCKS],
-    queryFn: () => request.get<InitialStockEntry[]>('/api/initial-stocks').then(res => res.data),
+export const useInitialStocks = (range?: DateRangeQuery | null) =>
+  useQuery({
+    queryKey: rangedKey(INITIAL_STOCKS, range),
+    queryFn: () => request.get<InitialStockEntry[]>(rangedUrl('/api/initial-stocks', range)).then(res => res.data),
+    placeholderData: keepPreviousData,
   });
-};
 
 export const useInitialStock = (id: string) => {
   return useQuery({
@@ -1294,10 +1617,25 @@ export const useInitialStock = (id: string) => {
   });
 };
 
+/** Other entries that already use this lot number (excluding `excludeId`). */
+export const useLotRefDuplicates = (lotRef: string, excludeId?: string) => {
+  const ref = lotRef.trim();
+  return useQuery({
+    queryKey: [INITIAL_STOCKS, 'lot-ref-check', ref.toLowerCase(), excludeId ?? ''],
+    queryFn: () =>
+      request
+        .get<{ duplicates: DuplicateLotRef[] }>('/api/initial-stocks/lot-ref-check', { params: { lot_ref: ref, exclude: excludeId } })
+        .then((res) => res.data.duplicates),
+    enabled: ref.length > 0,
+    staleTime: 30 * 1000,
+    retry: false,
+  });
+};
+
 export const useCreateInitialStock = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (data: Omit<InitialStockEntry, '_id' | 'stock_no' | 'stock_ledger_id' | 'createdAt' | 'updatedAt'>) =>
+    mutationFn: (data: InitialStockCreateInput) =>
       request.post<InitialStockEntry>('/api/initial-stocks', data).then(res => res.data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [INITIAL_STOCKS] });
@@ -1310,7 +1648,7 @@ export const useCreateInitialStock = () => {
 export const useUpdateInitialStock = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<InitialStockEntry> }) =>
+    mutationFn: ({ id, data }: { id: string; data: InitialStockUpdateInput }) =>
       request.put<InitialStockEntry>(`/api/initial-stocks/${id}`, data).then(res => res.data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [INITIAL_STOCKS] });

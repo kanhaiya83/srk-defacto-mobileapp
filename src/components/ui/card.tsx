@@ -74,7 +74,9 @@ export function SectionHeader({
       }}
     >
       <View style={{ flex: 1, gap: 2 }}>
-        <Text variant="heading">{title}</Text>
+        <Text variant="heading" accessibilityRole="header">
+          {title}
+        </Text>
         {!!caption && (
           <Text variant="caption" tone="muted">
             {caption}

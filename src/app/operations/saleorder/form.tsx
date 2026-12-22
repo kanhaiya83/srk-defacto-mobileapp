@@ -25,6 +25,7 @@ import { toast } from '@/components/ui/toast';
 import { useMasterLookups } from '@/features/operations/lookups';
 import { useSyncedState } from '@/hooks/use-synced-state';
 import { formatCurrency, formatNumber, refId, today } from '@/lib/format';
+import { istDayOf } from '@/lib/ist-date';
 import { useTheme } from '@/theme';
 
 interface Line {
@@ -69,8 +70,8 @@ export default function SaleOrderFormScreen() {
     vendorId: string;
     lines: Line[];
   }>(isEdit ? (editItem?._id ?? null) : 'new', () => ({
-    date: editItem?.date ? String(editItem.date).slice(0, 10) : today(),
-    deliveryBy: editItem?.delivery_by_date ? String(editItem.delivery_by_date).slice(0, 10) : '',
+    date: editItem?.date ? istDayOf(editItem.date) : today(),
+    deliveryBy: editItem?.delivery_by_date ? istDayOf(editItem.delivery_by_date) : '',
     vendorId: refId(editItem?.vendor_id),
     lines: (editItem?.orders ?? []).map((line) => ({
       commodity_id: refId(line.commodity_id),

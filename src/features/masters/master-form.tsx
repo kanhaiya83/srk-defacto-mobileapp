@@ -12,6 +12,7 @@ import { MultiSelect, Select } from '@/components/ui/select';
 import { Text } from '@/components/ui/text';
 import { STATES } from '@/lib/states';
 import { useTheme } from '@/theme';
+import { istDayOf } from '@/lib/ist-date';
 
 /** Blank value for a field, used for both "new record" and "add a row". */
 export function emptyValueFor(field: MasterField): unknown {
@@ -273,7 +274,7 @@ export function MasterFieldInput({
     return (
       <Field label={field.label} required={field.required} error={error} hint={field.hint}>
         <DateField
-          value={value ? String(value).slice(0, 10) : ''}
+          value={istDayOf(value as string)}
           onChange={onChange}
           placeholder={field.placeholder ?? field.label}
           error={Boolean(error)}

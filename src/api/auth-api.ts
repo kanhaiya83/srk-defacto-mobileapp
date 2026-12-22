@@ -1,4 +1,4 @@
-import request, { refreshClient } from "./request";
+import request, { refreshSession } from "./request";
 import type {
   AuditLogEntry,
   AuthUser,
@@ -29,12 +29,12 @@ export const authApi = {
   },
 
   /**
-   * Uses the bare client so a failure here does not trip the refresh
-   * interceptor — on app boot a 401 simply means "no session", not an error.
+   * Uses the bare refresh client (via the shared, tab-serialised
+   * `refreshSession`) so a failure here does not trip the refresh interceptor —
+   * on app boot a 401 simply means "no session", not an error.
    */
-  async refresh(): Promise<LoginResponse> {
-    const { data } = await refreshClient.post<Envelope<LoginResponse>>("/api/auth/refresh");
-    return data.data;
+  refresh(): Promise<{ accessToken: string; user: AuthUser }> {
+    return refreshSession();
   },
 
   async me(): Promise<AuthUser> {

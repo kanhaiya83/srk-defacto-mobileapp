@@ -1,37 +1,31 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { useMemo, useState, type ReactNode } from 'react';
-import { FlatList, Platform, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
+import { FlatList, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { DateRangeFilter } from './filters/date-range-filter';
+import { SummaryStrip, type SummaryStripProps } from './summary-strip';
+import { Button, IconButton } from './ui/button';
 import { Sheet } from './ui/sheet';
 import { Text } from './ui/text';
 import { EmptyState, ErrorState, ListSkeleton } from './ui/feedback';
 import { SearchBar, Segmented } from './ui/misc';
+import type { DateRangeFilter as DateRangeFilterState } from '@/hooks/use-date-range-filter';
+import { choiceLabel } from '@/lib/date-range';
+import { formatRange } from '@/lib/ist-date';
+import { searchItems, sortByRecency, sortByValue, type SortValue } from '@/lib/list-sort';
 import { useTheme } from '@/theme';
 
-export type SortOrder = 'newest' | 'oldest';
-
-/**
- * Sorts by recency, mirroring the web client's `RecencySort`. Falls back
- * through `updatedAt → createdAt → _id`, because some collections only ever set
- * one of them.
- */
-export function sortByRecency<T extends { createdAt?: string; updatedAt?: string; _id?: string }>(
-  items: T[],
-  order: SortOrder
-): T[] {
-  const stamp = (item: T) => {
-    const raw = item.updatedAt ?? item.createdAt;
-    if (raw) {
-      const time = new Date(raw).getTime();
-      if (!Number.isNaN(time)) return time;
-    }
-    return 0;
-  };
-  return [...items].sort((a, b) => (order === 'newest' ? stamp(b) - stamp(a) : stamp(a) - stamp(b)));
+export interface ListSort<Item> {
+  key: string;
+  label: string;
+  value: (item: Item) => SortValue;
 }
+
+type SortChoice = { key: string; dir: 'asc' | 'desc' };
+const NEWEST: SortChoice = { key: 'recency', dir: 'desc' };
 
 export interface ListFilter<T extends string> {
   value: T;
@@ -40,8 +34,8 @@ export interface ListFilter<T extends string> {
 }
 
 /**
- * Generic list screen body: search, filter chips, pull-to-refresh, empty and
- * error states, and a floating create button.
+ * Generic list screen body: search, sort, date filter, filter chips, totals,
+ * pull-to-refresh, and the loading, empty and error states.
  *
  * Every list in the app routes through this, so search behaves the same
  * everywhere and no screen has to reimplement a loading state.
@@ -61,13 +55,22 @@ export function ListBody<Item, FilterValue extends string = string>({
   filters,
   filterValue,
   onFilterChange,
+  dateFilter,
+  noun = 'records',
+  summary,
   emptyTitle,
   emptyDescription,
   emptyActionLabel,
   onEmptyAction,
   header,
+  toolbar,
   sortable = true,
+  sorts,
+  recencyKey,
   footerNote,
+  footer,
+  query: serverQuery,
+  onQueryChange,
 }: {
   items: Item[];
   isLoading?: boolean;
@@ -84,128 +87,266 @@ export function ListBody<Item, FilterValue extends string = string>({
   filters?: ListFilter<FilterValue>[];
   filterValue?: FilterValue;
   onFilterChange?: (value: FilterValue) => void;
+  dateFilter?: DateRangeFilterState;
+  /** What the list holds, lower case plural: "GRNs". */
+  noun?: string;
+  /** Totals of the rows on show, after search and filters. */
+  summary?: (visible: Item[]) => SummaryStripProps | null;
   emptyTitle: string;
   emptyDescription?: string;
   emptyActionLabel?: string;
   onEmptyAction?: () => void;
   /** Rendered above the search bar — summary tiles, callouts. */
   header?: ReactNode;
+  /** Rendered beside the date filter — extra filter buttons, export. */
+  toolbar?: ReactNode;
   sortable?: boolean;
+  /** Orders offered besides newest and oldest. */
+  sorts?: ListSort<Item>[];
+  /** The time "newest" goes by, when it is not `createdAt`. */
+  recencyKey?: (item: Item) => unknown;
   footerNote?: string;
+  /** Rendered after the last row — paging. */
+  footer?: ReactNode;
+  /** Give both to search on the server instead of in the loaded rows. */
+  query?: string;
+  onQueryChange?: (query: string) => void;
 }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const [query, setQuery] = useState('');
-  const [order, setOrder] = useState<SortOrder>('newest');
+  const [localQuery, setLocalQuery] = useState('');
+  const query = onQueryChange ? (serverQuery ?? '') : localQuery;
+  const setQuery = onQueryChange ?? setLocalQuery;
+  const [sort, setSort] = useState<SortChoice>(NEWEST);
+  const [sortOpen, setSortOpen] = useState(false);
 
   const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q || !searchFields) return items;
-    return items.filter((item) =>
-      searchFields(item).some((field) => field !== null && field !== undefined && String(field).toLowerCase().includes(q))
-    );
-  }, [items, query, searchFields]);
+    const found = searchFields ? searchItems(items, query, searchFields) : items;
+    if (!sortable) return [...found];
+    const custom = sorts?.find((option) => option.key === sort.key);
+    if (custom) return sortByValue(found, custom.value, sort.dir);
+    return sortByRecency(found, sort.dir === 'desc' ? 'newest' : 'oldest', recencyKey);
+  }, [items, query, searchFields, sortable, sorts, sort, recencyKey]);
 
   if (isLoading) return <ListSkeleton />;
-  if (isError) return <ErrorState message={errorMessage} onRetry={onRefresh} />;
+  if (isError && items.length === 0) return <ErrorState message={errorMessage} onRetry={onRefresh} />;
+
+  const totals = visible.length > 0 ? summary?.(visible) : null;
+  const sorted = sort.key !== NEWEST.key || sort.dir !== NEWEST.dir;
 
   const listHeader = (
     <View style={{ gap: theme.spacing.md, paddingBottom: theme.spacing.md }}>
       {header}
-      {searchable && searchFields && (
+      {searchable && (searchFields || onQueryChange) && (
         <SearchBar
           value={query}
           onChange={setQuery}
           placeholder={searchPlaceholder}
           right={
             sortable ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={order === 'newest' ? 'Sort oldest first' : 'Sort newest first'}
-                onPress={() => {
-                  if (Platform.OS !== 'web') void Haptics.selectionAsync();
-                  setOrder((current) => (current === 'newest' ? 'oldest' : 'newest'));
-                }}
-                style={({ pressed }) => ({
-                  width: 48,
-                  height: 48,
-                  alignItems: 'center',
-                  justifyContent: 'center',
+              <IconButton
+                icon="swap-vertical"
+                size={48}
+                tone={sorted ? 'primary' : 'default'}
+                accessibilityLabel={`Sort. ${sortLabel(sort, sorts)}`}
+                onPress={() => setSortOpen(true)}
+                style={{
                   borderRadius: theme.radius.md,
                   borderWidth: 1,
-                  borderColor: theme.colors.border,
-                  backgroundColor: pressed ? theme.colors.surfaceAlt : theme.colors.surface,
-                })}
-              >
-                <Ionicons
-                  name={order === 'newest' ? 'arrow-down' : 'arrow-up'}
-                  size={18}
-                  color={theme.colors.mutedText}
-                />
-              </Pressable>
+                  borderColor: sorted ? theme.colors.primary : theme.colors.border,
+                  backgroundColor: theme.colors.surface,
+                }}
+              />
             ) : undefined
           }
         />
       )}
+      {(dateFilter || toolbar) && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: theme.spacing.sm }}>
+          {dateFilter && <DateRangeFilter filter={dateFilter} loading={refreshing && dateFilter.isActive} />}
+          {toolbar}
+        </View>
+      )}
       {filters && filterValue !== undefined && onFilterChange && (
         <Segmented value={filterValue} options={filters} onChange={onFilterChange} />
       )}
-      {query.trim().length > 0 && (
-        <Text variant="caption" tone="muted">
+      {!onQueryChange && query.trim().length > 0 && (
+        <Text variant="caption" tone="muted" accessibilityLiveRegion="polite">
           {visible.length} of {items.length} match “{query.trim()}”
         </Text>
       )}
+      {totals && <SummaryStrip {...totals} />}
     </View>
   );
 
   return (
-    <FlatList
-      data={sortable ? (sortByRecency(visible as never[], order) as Item[]) : visible}
-      keyExtractor={keyExtractor}
-      renderItem={({ item, index }) => (
-        <Animated.View entering={index < 10 ? FadeInDown.delay(index * 22).duration(220) : undefined}>
-          {renderItem(item, index)}
-        </Animated.View>
-      )}
-      ListHeaderComponent={listHeader}
-      keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="on-drag"
-      showsVerticalScrollIndicator={false}
-      contentContainerStyle={{
-        padding: theme.spacing.lg,
-        paddingBottom: insets.bottom + 96,
-        gap: theme.spacing.md,
-      }}
-      ItemSeparatorComponent={null}
-      refreshControl={
-        onRefresh ? (
-          <RefreshControl refreshing={Boolean(refreshing)} onRefresh={onRefresh} tintColor={theme.colors.primary} />
-        ) : undefined
-      }
-      ListEmptyComponent={
-        query.trim() ? (
-          <EmptyState
-            icon="search-outline"
-            title="No matches"
-            description={`Nothing matched “${query.trim()}”. Try a shorter search.`}
-          />
-        ) : (
-          <EmptyState
-            title={emptyTitle}
-            description={emptyDescription}
-            actionLabel={emptyActionLabel}
-            onAction={onEmptyAction}
-          />
-        )
-      }
-      ListFooterComponent={
-        footerNote && visible.length > 0 ? (
-          <Text variant="caption" tone="faint" style={{ textAlign: 'center', paddingTop: theme.spacing.lg }}>
-            {footerNote}
-          </Text>
-        ) : null
-      }
+    <>
+      <FlatList
+        data={visible}
+        keyExtractor={keyExtractor}
+        renderItem={({ item, index }) => (
+          <Animated.View entering={index < 10 ? FadeInDown.delay(index * 22).duration(220) : undefined}>
+            {renderItem(item, index)}
+          </Animated.View>
+        )}
+        ListHeaderComponent={listHeader}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{
+          padding: theme.spacing.lg,
+          paddingBottom: insets.bottom + 96,
+          gap: theme.spacing.md,
+        }}
+        refreshControl={
+          onRefresh ? (
+            <RefreshControl refreshing={Boolean(refreshing)} onRefresh={onRefresh} tintColor={theme.colors.primary} />
+          ) : undefined
+        }
+        ListEmptyComponent={
+          query.trim() ? (
+            <EmptyState
+              icon="search-outline"
+              title="No matches"
+              description={`Nothing matched “${query.trim()}”. Try a shorter search.`}
+              actionLabel="Clear search"
+              actionIcon="close"
+              onAction={() => setQuery('')}
+            />
+          ) : dateFilter?.isActive ? (
+            <DateFilterEmpty filter={dateFilter} noun={noun} />
+          ) : (
+            <EmptyState
+              title={emptyTitle}
+              description={emptyDescription}
+              actionLabel={emptyActionLabel}
+              onAction={onEmptyAction}
+            />
+          )
+        }
+        ListFooterComponent={
+          visible.length > 0 ? (
+            <>
+              {footer}
+              {!!footerNote && (
+                <Text variant="caption" tone="faint" style={{ textAlign: 'center', paddingTop: theme.spacing.lg }}>
+                  {footerNote}
+                </Text>
+              )}
+            </>
+          ) : null
+        }
+      />
+      <SortSheet open={sortOpen} onClose={() => setSortOpen(false)} sort={sort} sorts={sorts} onChange={setSort} />
+    </>
+  );
+}
+
+/** What a list shows when the date filter leaves nothing — which would otherwise read as lost data. */
+export function DateFilterEmpty({ filter, noun }: { filter: DateRangeFilterState; noun: string }) {
+  if (!filter.range) return null;
+  const days = filter.choice.kind === 'preset' ? ` (${formatRange(filter.range.from, filter.range.to)})` : '';
+  return (
+    <EmptyState
+      icon="calendar-outline"
+      title={`No ${noun} in this date range`}
+      description={`${filter.fieldLabel}: ${choiceLabel(filter.choice)}${days}. Try a wider range, or show every date.`}
+      actionLabel="Show all dates"
+      actionIcon="refresh"
+      onAction={filter.clear}
     />
+  );
+}
+
+const sortLabel = (sort: SortChoice, sorts?: { key: string; label: string }[]) => {
+  const custom = sorts?.find((option) => option.key === sort.key);
+  if (!custom) return sort.dir === 'desc' ? 'Newest first' : 'Oldest first';
+  return `${custom.label}, ${sort.dir === 'asc' ? 'low to high' : 'high to low'}`;
+};
+
+function SortSheet({
+  open,
+  onClose,
+  sort,
+  sorts = [],
+  onChange,
+}: {
+  open: boolean;
+  onClose: () => void;
+  sort: SortChoice;
+  sorts?: { key: string; label: string }[];
+  onChange: (sort: SortChoice) => void;
+}) {
+  const theme = useTheme();
+  const row = (label: string, choice: SortChoice, hint?: string) => {
+    const on = sort.key === choice.key && sort.dir === choice.dir;
+    return (
+      <Pressable
+        key={`${choice.key}-${choice.dir}`}
+        accessibilityRole="radio"
+        aria-checked={on}
+        accessibilityLabel={hint ? `${label}, ${hint}` : label}
+        onPress={() => {
+          onChange(choice);
+          onClose();
+        }}
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          minHeight: 48,
+          paddingHorizontal: theme.spacing.md,
+          borderRadius: theme.radius.md,
+          backgroundColor: on ? theme.colors.primarySoft : pressed ? theme.colors.surfaceAlt : 'transparent',
+        })}
+      >
+        <Text variant={on ? 'bodyStrong' : 'body'} tone={on ? 'primary' : 'default'} style={{ flex: 1 }}>
+          {label}
+          {hint ? <Text tone="muted">{`  ${hint}`}</Text> : null}
+        </Text>
+        {on && <Ionicons name="checkmark" size={19} color={theme.colors.primary} />}
+      </Pressable>
+    );
+  };
+
+  return (
+    <Sheet open={open} onClose={onClose} title="Sort">
+      <ScrollView contentContainerStyle={{ paddingHorizontal: theme.spacing.lg, paddingBottom: theme.spacing.md }}>
+        {row('Newest first', NEWEST)}
+        {row('Oldest first', { key: 'recency', dir: 'asc' })}
+        {sorts.flatMap((option) => [
+          row(option.label, { key: option.key, dir: 'asc' }, 'low to high'),
+          row(option.label, { key: option.key, dir: 'desc' }, 'high to low'),
+        ])}
+      </ScrollView>
+    </Sheet>
+  );
+}
+
+/** Previous / next for lists the server hands out a page at a time. */
+export function Pager({
+  meta,
+  noun,
+  onChange,
+}: {
+  meta?: { page: number; total: number; totalPages: number };
+  noun: string;
+  onChange: (page: number) => void;
+}) {
+  const theme = useTheme();
+  if (!meta || meta.totalPages <= 1) return null;
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm, paddingTop: theme.spacing.md }}>
+      <Text variant="caption" tone="muted" style={{ flex: 1 }} accessibilityLiveRegion="polite">
+        Page {meta.page} of {meta.totalPages} · {meta.total} {noun}
+      </Text>
+      <Button label="Previous" variant="outline" disabled={meta.page <= 1} onPress={() => onChange(meta.page - 1)} />
+      <Button
+        label="Next"
+        variant="outline"
+        disabled={meta.page >= meta.totalPages}
+        onPress={() => onChange(meta.page + 1)}
+      />
+    </View>
   );
 }
 
@@ -287,7 +428,8 @@ export function ActionSheet({
             key={action.label}
             accessibilityRole="button"
             accessibilityLabel={action.label}
-            accessibilityState={{ disabled: action.disabled }}
+            accessibilityHint={action.disabled ? action.disabledReason : undefined}
+            aria-disabled={action.disabled}
             disabled={action.disabled}
             onPress={() => {
               onClose();
@@ -299,11 +441,12 @@ export function ActionSheet({
               flexDirection: 'row',
               alignItems: 'center',
               gap: theme.spacing.md,
+              minHeight: 48,
               paddingVertical: theme.spacing.md,
               paddingHorizontal: theme.spacing.md,
               borderRadius: theme.radius.md,
               backgroundColor: pressed ? theme.colors.surfaceAlt : 'transparent',
-              opacity: action.disabled ? 0.45 : 1,
+              opacity: action.disabled ? 0.6 : 1,
             })}
           >
             <Ionicons

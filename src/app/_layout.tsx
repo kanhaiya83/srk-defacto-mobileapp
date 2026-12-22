@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider, focusManager, onlineManager } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
+import Head from 'expo-router/head';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
@@ -8,6 +9,8 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { AuthProvider } from '@/components/auth/auth-provider';
+import { RouteGuard } from '@/components/auth/route-guard';
+import { ErrorScreen } from '@/components/error-screen';
 import { ToastProvider } from '@/components/ui/toast';
 import { ThemeProvider } from '@/theme';
 
@@ -37,6 +40,9 @@ const makeQueryClient = () =>
     },
   });
 
+/** Expo Router renders this when any screen throws. */
+export { ErrorScreen as ErrorBoundary };
+
 export default function RootLayout() {
   const scheme = useColorScheme();
   const [queryClient] = useState(makeQueryClient);
@@ -54,6 +60,9 @@ export default function RootLayout() {
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
+      <Head>
+        <title>Defacto</title>
+      </Head>
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
           <ThemeProvider>
@@ -61,6 +70,11 @@ export default function RootLayout() {
               <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
               <AuthProvider>
                 <Stack
+                  screenLayout={({ route, children }) => (
+                    <RouteGuard name={route.name} params={route.params}>
+                      {children}
+                    </RouteGuard>
+                  )}
                   screenOptions={{
                     headerShown: false,
                     animation: 'slide_from_right',
