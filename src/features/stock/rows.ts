@@ -221,3 +221,36 @@ export function overdrawn(rows: StockRow[], stock: StockSource[]): string | null
   }
   return null;
 }
+
+/**
+ * Why the server would refuse this quantity. Weight moves with its bags: what
+ * is taken may leave neither bags without weight nor weight without bags.
+ */
+export function weightProblem({ entryNo, left }: Pick<StockSource, 'entryNo' | 'left'>, { bags, weight }: Qty) {
+  if (bags === left.bags) {
+    return Math.abs(weight - left.weight) > 0.01
+      ? `#${entryNo}: all ${bags} bags left must take all ${kg(left.weight)} left with them`
+      : null;
+  }
+  if (left.weight <= 0.01) return null;
+  if (!(weight > 0)) return `#${entryNo}: enter a weight above 0`;
+  if (weight >= left.weight - 0.01) {
+    return `#${entryNo}: ${kg(weight)} is all the weight left, but ${left.bags - bags} bags would stay with none`;
+  }
+  return null;
+}
+
+/** The first thing wrong with what `rows` take of the stock. Entries still as `saved` are not checked for weight. */
+export function takeProblem(rows: StockRow[], stock: StockSource[], saved: StockRow[] = []): string | null {
+  const over = overdrawn(rows, stock);
+  if (over) return over;
+  const before = takenByEntry(saved);
+  for (const [ledger, taken] of takenByEntry(rows)) {
+    const entry = stock.find((item) => item.id === ledger);
+    const was = before.get(ledger);
+    if (!entry || (was?.bags === taken.bags && Math.abs(was.weight - taken.weight) < 0.005)) continue;
+    const problem = weightProblem(entry, taken);
+    if (problem) return problem;
+  }
+  return null;
+}

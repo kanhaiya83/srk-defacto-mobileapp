@@ -46,6 +46,7 @@ export function StockPicker({
   empty,
   from,
   date,
+  noDate,
   toolbar,
   action,
   verb = 'Add',
@@ -61,6 +62,8 @@ export function StockPicker({
   from?: QuantitySheetProps['from'];
   /** The day a new row starts with; today when left out. */
   date?: string;
+  /** The rows have no day of their own. */
+  noDate?: boolean;
   /** Filters, under the search box. */
   toolbar?: ReactNode;
   /** Beside the title. */
@@ -169,6 +172,7 @@ export function StockPicker({
           max={entry.left}
           from={from}
           date={date}
+          noDate={noDate}
           submitLabel={`${verb} bags`}
           onSubmit={(quantity) => onTake({ ledger: entry.id, ...quantity }, entry)}
           onClose={() => setPicked(null)}

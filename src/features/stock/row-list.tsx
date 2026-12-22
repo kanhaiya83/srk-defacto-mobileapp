@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { QuantitySheet, type QuantitySheetProps } from './quantity-sheet';
@@ -27,7 +27,7 @@ export type RowMode = 'edit' | 'reduce' | 'date' | 'read';
 
 const NONE = new Map<string, Qty>();
 
-/** The rows of a pre-lot, a lot or a transfer, with what this mode of editing allows. */
+/** The rows of a pre-lot, a lot, a transfer or an outward, with what this mode of editing allows. */
 export function RowList({
   title,
   caption,
@@ -38,6 +38,9 @@ export function RowList({
   used = NONE,
   from,
   empty,
+  usedBy = 'Lots have used',
+  noDate,
+  footer,
 }: {
   title: string;
   caption?: string;
@@ -50,6 +53,12 @@ export function RowList({
   used?: Map<string, Qty>;
   from?: QuantitySheetProps['from'];
   empty?: string;
+  /** Who the bags in `used` went to, as the start of a sentence. */
+  usedBy?: string;
+  /** The rows have no day of their own. */
+  noDate?: boolean;
+  /** More about a row, at the foot of its card. */
+  footer?: (row: StockRow) => ReactNode;
 }) {
   const theme = useTheme();
   const [open, setOpen] = useState<StockRow | null>(null);
@@ -62,17 +71,14 @@ export function RowList({
   };
 
   const limitsOf = (row: StockRow): Pick<QuantitySheetProps, 'max' | 'min' | 'from'> => {
-    if (mode === 'reduce') {
-      const floor = floorOf(row, editor!.kept, used);
-      return {
-        max: editor!.savedRow(row) ?? row,
-        min: floor.bags > 0 || floor.weight > 0 ? { ...floor, reason: 'Lots have used this entry' } : undefined,
-      };
-    }
+    const floor = floorOf(row, editor!.kept, used);
+    const min = floor.bags > 0 || floor.weight > 0 ? { ...floor, reason: `${usedBy} this entry` } : undefined;
+    if (mode === 'reduce') return { max: editor!.savedRow(row) ?? row, min };
     const left = entryOf(row)?.left ?? row;
     const others = takenByEntry(editor!.kept.filter((other) => other.key !== row.key)).get(row.ledger);
     return {
       max: { bags: left.bags - (others?.bags ?? 0), weight: left.weight - (others?.weight ?? 0) },
+      min,
       from,
     };
   };
@@ -94,7 +100,8 @@ export function RowList({
         const removed = editor?.isRemoved(row) ?? false;
         const base = mode === 'reduce' ? editor?.savedRow(row) : undefined;
         const reduced = base && (row.bags < base.bags || row.weight < base.weight - 0.005);
-        const usedHere = mode === 'reduce' ? used.get(row.ledger) : undefined;
+        const changing = mode === 'reduce' || mode === 'edit';
+        const usedHere = changing ? used.get(row.ledger) : undefined;
         const floor = usedHere && !removed ? floorOf(row, editor!.kept, used) : undefined;
         const canDelete = !floor || (floor.bags <= 0 && floor.weight <= 0.01);
 
@@ -120,7 +127,7 @@ export function RowList({
                   {[
                     row.bags > 0 && `${formatNumber(row.weight / row.bags)} kg each`,
                     entry && entry.rate > 0 && `${formatCurrency(entry.rate)}/kg`,
-                    mode !== 'date' && formatDate(row.date),
+                    mode !== 'date' && !noDate && formatDate(row.date),
                   ]
                     .filter(Boolean)
                     .join(' · ')}
@@ -132,7 +139,7 @@ export function RowList({
                 )}
                 {!!usedHere && (
                   <Text variant="caption" tone="muted">
-                    {`Lots have used ${formatNumber(usedHere.bags)} bags of this entry`}
+                    {`${usedBy} ${formatNumber(usedHere.bags)} bags of this entry`}
                   </Text>
                 )}
                 {removed && <Badge label="Will be deleted" tone="danger" style={{ marginTop: 4 }} />}
@@ -140,7 +147,7 @@ export function RowList({
                   <StockTags id={entry.id} entryNo={entry.entryNo} source={entry.source} lotRef={entry.lotRef} />
                 )}
               </View>
-              {(mode === 'edit' || mode === 'reduce') &&
+              {changing &&
                 (removed ? (
                   <Button
                     label="Undo"
@@ -164,13 +171,16 @@ export function RowList({
                       tone="danger"
                       disabled={!canDelete}
                       accessibilityLabel={
-                        canDelete ? `Remove ${name}` : `${name} cannot be removed, lots have used it. Reduce it instead`
+                        canDelete
+                          ? `Remove ${name}`
+                          : `${name} cannot be removed, ${usedBy.toLowerCase()} it. Reduce it instead`
                       }
                       onPress={() => (mode === 'reduce' ? editor!.toggleRemoved(row.key) : editor!.drop(row.key))}
                     />
                   </View>
                 ))}
             </View>
+            {footer?.(row)}
             {mode === 'date' && (
               <Field label={`Date of ${name}`} style={{ marginTop: theme.spacing.md }}>
                 <DateField
@@ -189,7 +199,7 @@ export function RowList({
           title={`${mode === 'reduce' ? 'Reduce' : 'Change'} ${nameOf(open)}`}
           subtitle={[entryOf(open)?.company, entryOf(open)?.place].filter(Boolean).join(' · ')}
           initial={open}
-          noDate={mode === 'reduce'}
+          noDate={noDate || mode === 'reduce'}
           {...limitsOf(open)}
           submitLabel="Done"
           onSubmit={(quantity) => editor!.change(open.key, quantity)}

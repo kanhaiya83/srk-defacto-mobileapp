@@ -131,8 +131,14 @@ export function Body({
   children,
   contentContainerStyle,
   gap,
+  readOnly,
   ...rest
-}: ScrollViewProps & { children: ReactNode; gap?: number }) {
+}: ScrollViewProps & {
+  children: ReactNode;
+  gap?: number;
+  /** Nothing inside can be focused, so the body takes the focus that lets a keyboard scroll it. */
+  readOnly?: boolean;
+}) {
   const theme = useTheme();
   return (
     <KeyboardAvoidingView
@@ -152,6 +158,7 @@ export function Body({
           },
           contentContainerStyle,
         ]}
+        {...(readOnly && Platform.OS === 'web' ? { tabIndex: 0 as const } : null)}
         {...rest}
       >
         {children}

@@ -8,7 +8,7 @@ import type { MasterLookups } from '@/features/operations/lookups';
 import { useTheme } from '@/theme';
 
 /** Grade and location filters for a stock picker, side by side. */
-export function useStockFilters(lookups: MasterLookups, commodityId: string) {
+export function useStockFilters(lookups: MasterLookups, commodityId: string | string[]) {
   const theme = useTheme();
   const [grade, setGrade] = useState('');
   const [location, setLocation] = useState('');
@@ -21,7 +21,7 @@ export function useStockFilters(lookups: MasterLookups, commodityId: string) {
         <Field label="Grade" style={{ flex: 1 }}>
           <Select
             value={grade}
-            options={lookups.gradeOptionsFor(commodityId)}
+            options={[commodityId].flat().flatMap((id) => lookups.gradeOptionsFor(id))}
             onChange={setGrade}
             title="Grade"
             placeholder="All grades"

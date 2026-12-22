@@ -1025,11 +1025,12 @@ export interface PreOutward {
 
 const PRE_OUTWARDS = 'pre-outwards';
 
-export const usePreOutwards = (range?: DateRangeQuery | null) =>
+export const usePreOutwards = (range?: DateRangeQuery | null, enabled = true) =>
   useQuery({
     queryKey: rangedKey(PRE_OUTWARDS, range),
     queryFn: () => request.get<PreOutward[]>(rangedUrl('/api/pre-outwards', range)).then(res => res.data),
     placeholderData: keepPreviousData,
+    enabled,
   });
 
 export const usePreOutward = (id: string) =>
@@ -1094,7 +1095,7 @@ export interface OutwardDispatch {
   bags_dispatched: number;
   dispatched_weight: number;
   // Enriched
-  source_type?: 'INWARD' | 'LOT_OUTPUT';
+  source_type?: 'INWARD' | 'LOT_OUTPUT' | 'TRANSFER' | 'INITIAL_STOCK';
   entry_no?: string;
   weight_per_bag?: number;
   rate_per_kg?: number;
@@ -1118,11 +1119,12 @@ export interface OutwardEntry {
 
 const OUTWARDS = 'outwards';
 
-export const useOutwards = (range?: DateRangeQuery | null) =>
+export const useOutwards = (range?: DateRangeQuery | null, enabled = true) =>
   useQuery({
     queryKey: rangedKey(OUTWARDS, range),
     queryFn: () => request.get<OutwardEntry[]>(rangedUrl('/api/outwards', range)).then(res => res.data),
     placeholderData: keepPreviousData,
+    enabled,
   });
 
 export const useOutward = (id: string) =>
@@ -1290,7 +1292,7 @@ export type OutwardBillEntryInput = Omit<
 
 const OUTWARD_BILL_ENTRIES = 'outward-bill-entries';
 
-export const useOutwardBillEntries = (outwardId?: string) =>
+export const useOutwardBillEntries = (outwardId?: string, enabled = true) =>
   useQuery({
     queryKey: [OUTWARD_BILL_ENTRIES, outwardId ?? 'all'],
     queryFn: () =>
@@ -1299,6 +1301,7 @@ export const useOutwardBillEntries = (outwardId?: string) =>
           outwardId ? `/api/outward-bill-entries?outward_id=${outwardId}` : '/api/outward-bill-entries'
         )
         .then(res => res.data),
+    enabled,
   });
 
 export const useCreateOutwardBillEntry = () => {
@@ -1355,11 +1358,12 @@ export interface SaleOrder {
 
 const SALE_ORDERS = 'sale-orders';
 
-export const useSaleOrders = (range?: DateRangeQuery | null) =>
+export const useSaleOrders = (range?: DateRangeQuery | null, enabled = true) =>
   useQuery({
     queryKey: rangedKey(SALE_ORDERS, range),
     queryFn: () => request.get<SaleOrder[]>(rangedUrl('/api/sale-orders', range)).then(res => res.data),
     placeholderData: keepPreviousData,
+    enabled,
   });
 
 export const useSaleOrder = (id: string) =>

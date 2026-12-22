@@ -7,21 +7,7 @@ import {
   toChallanHeader,
   type ChallanDetailsValues,
 } from './challan-details';
-import { bagWeightOf, destinationOf, differenceTone, itemsOf, placeOf, sourcesOf, transferProblem } from './transfer';
-
-const entry = { entryNo: 'IS-1-1', left: { bags: 10, weight: 500 } };
-
-describe('transferProblem', () => {
-  it('lets part of an entry go, and all of it', () => {
-    expect(transferProblem(entry, { bags: 4, weight: 200 })).toBeNull();
-    expect(transferProblem(entry, { bags: 10, weight: 500 })).toBeNull();
-  });
-  it('keeps bags and weight together', () => {
-    expect(transferProblem(entry, { bags: 10, weight: 480 })).toMatch(/must move all 500 kg/);
-    expect(transferProblem(entry, { bags: 4, weight: 500 })).toMatch(/6 bags would stay with none/);
-    expect(transferProblem(entry, { bags: 4, weight: 0 })).toMatch(/above 0/);
-  });
-});
+import { bagWeightOf, destinationOf, differenceTone, itemsOf, placeOf, sourcesOf } from './transfer';
 
 describe('a challan', () => {
   const location = { _id: 'l', location_name: 'Alpha', sub_locations: [{ id: 'a1', name: 'Row 1' }] };

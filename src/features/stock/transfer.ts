@@ -1,27 +1,7 @@
-import type { StockSource } from './rows';
 import type { StockTransfer, TransferChallan } from '@/api/operations-api';
-import type { Qty } from '@/lib/edit-modes';
-import { EM_DASH, formatNumber, refId, refLabel } from '@/lib/format';
+import { EM_DASH, refId, refLabel } from '@/lib/format';
 
 const TOLERANCE = 0.01;
-
-/**
- * Why the server would refuse this quantity. Weight moves with its bags: a
- * transfer may leave neither bags without weight nor weight without bags.
- */
-export function transferProblem({ entryNo, left }: Pick<StockSource, 'entryNo' | 'left'>, { bags, weight }: Qty) {
-  if (bags === left.bags) {
-    return Math.abs(weight - left.weight) > TOLERANCE
-      ? `#${entryNo}: moving all ${bags} bags left must move all ${formatNumber(left.weight)} kg left with them`
-      : null;
-  }
-  if (left.weight <= TOLERANCE) return null;
-  if (!(weight > 0)) return `#${entryNo}: enter a weight above 0`;
-  if (weight >= left.weight - TOLERANCE) {
-    return `#${entryNo}: ${formatNumber(weight)} kg is all the weight left, but ${left.bags - bags} bags would stay with none`;
-  }
-  return null;
-}
 
 export const transferNo = (transfer: Pick<StockTransfer, 'transfer_no'>) => `TR-${transfer.transfer_no}`;
 export const challanNo = (challan: Pick<TransferChallan, 'challan_no'>) => `IT-${challan.challan_no}`;

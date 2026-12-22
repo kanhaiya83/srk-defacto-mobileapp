@@ -1,264 +1,163 @@
-import { useMemo, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { useState } from 'react';
 
-import {
-  useCreatePreOutward,
-  useDeletePreOutward,
-  usePreOutwards,
-  useReleaseUnallocated,
-  useStockLedgerAll,
-  type PreOutward,
-} from '@/api/operations-api';
+import { usePreOutwards, type PreOutward } from '@/api/operations-api';
 import { getErrorMessage } from '@/api/request';
 import { ActionSheet, Fab, ListBody } from '@/components/list-screen';
+import { ProgressBar } from '@/components/progress-bar';
 import { RecordCard } from '@/components/record-card';
-import { Button } from '@/components/ui/button';
-import { DateField } from '@/components/ui/date-field';
-import { Field, Input } from '@/components/ui/field';
-import { Select } from '@/components/ui/select';
 import { Header, Screen } from '@/components/ui/screen';
-import { ConfirmSheet, Sheet } from '@/components/ui/sheet';
-import { Text } from '@/components/ui/text';
-import { toast } from '@/components/ui/toast';
-import { AllocationPicker, type Allocation } from '@/features/operations/allocation-picker';
-import { useMasterLookups } from '@/features/operations/lookups';
-import { useModulePermissions } from '@/hooks/use-permissions';
-import { formatDate, formatNumber, refId, today } from '@/lib/format';
-import { useTheme } from '@/theme';
+import { preOutwardStatus, preOutwardTotals } from '@/features/outward/pre-outward';
+import { DeletePreOutward, PRE_OUTWARD_LOCKED, ReleaseBags } from '@/features/outward/pre-outward-actions';
+import { commodityNames } from '@/features/outward/sale-order';
+import { entryDateFields, useDateRangeFilter } from '@/hooks/use-date-range-filter';
+import { useModulePermissions, usePermissions } from '@/hooks/use-permissions';
+import { formatDate, formatNumber, refLabel } from '@/lib/format';
 
-type Filter = 'open' | 'done' | 'all';
+type Filter = 'all' | 'open' | 'sent';
 
-/**
- * Pre-outward — reserving stock for a dispatch that has not happened yet.
- *
- * Reserved bags leave available stock immediately, so a stale reservation
- * quietly starves everything else. "Release unallocated" is therefore a
- * first-class action rather than something buried in an edit form.
- */
-export default function PreOutwardScreen() {
-  const theme = useTheme();
-  const lookups = useMasterLookups();
-  const list = usePreOutwards();
-  const ledger = useStockLedgerAll();
-  const create = useCreatePreOutward();
-  const release = useReleaseUnallocated();
-  const remove = useDeletePreOutward();
+const orderNoOf = (preOutward: PreOutward) => refLabel(preOutward.sale_order_id, 'order_no');
+const groupOf = (preOutward: PreOutward) => refLabel(preOutward.company_group_id, 'group_name');
+
+/** Stock reserved for sale orders, and how much of it has been sent. */
+export default function PreOutwardListScreen() {
+  const router = useRouter();
+  const { can } = usePermissions();
   const { canCreate, canUpdate, canDelete } = useModulePermissions('preoutward');
-
-  const [filter, setFilter] = useState<Filter>('open');
-  const [form, setForm] = useState<{
-    date: string;
-    company_group_id: string;
-    allocations: Allocation[];
-    remarks: string;
-  } | null>(null);
+  const dateFilter = useDateRangeFilter({ storageKey: 'pre-outwards', fields: entryDateFields('Pre-outward date') });
+  const list = usePreOutwards(dateFilter.query);
+  const [filter, setFilter] = useState<Filter>('all');
   const [menuFor, setMenuFor] = useState<PreOutward | null>(null);
-  const [deleteFor, setDeleteFor] = useState<PreOutward | null>(null);
-  const [releaseFor, setReleaseFor] = useState<PreOutward | null>(null);
+  const [deleting, setDeleting] = useState<PreOutward | null>(null);
+  const [releasing, setReleasing] = useState<PreOutward | null>(null);
 
-  const preOutwards = list.data ?? [];
-  const openCount = preOutwards.filter((entry) => (entry.total_bags_remaining ?? 0) > 0).length;
-
-  const filtered = useMemo(() => {
-    if (filter === 'all') return preOutwards;
-    return preOutwards.filter((entry) =>
-      filter === 'open' ? (entry.total_bags_remaining ?? 0) > 0 : (entry.total_bags_remaining ?? 0) === 0
-    );
-  }, [preOutwards, filter]);
-
-  const submit = async () => {
-    if (!form) return;
-    if (!form.company_group_id) return toast.error('Select a company group');
-    if (form.allocations.length === 0) return toast.error('Reserve stock from at least one batch');
-
-    try {
-      await create.mutateAsync({
-        date: form.date,
-        company_group_id: form.company_group_id,
-        allocations: form.allocations,
-        remarks: form.remarks || undefined,
-      } as unknown as Parameters<typeof create.mutateAsync>[0]);
-      toast.success('Pre-outward created');
-      setForm(null);
-    } catch (error) {
-      toast.error('Could not create the pre-outward', { description: getErrorMessage(error) });
-    }
-  };
-
-  const doRelease = async () => {
-    if (!releaseFor) return;
-    try {
-      await release.mutateAsync(releaseFor._id);
-      toast.success('Unallocated bags released');
-      setReleaseFor(null);
-    } catch (error) {
-      toast.error('Could not release the bags', { description: getErrorMessage(error) });
-    }
-  };
-
-  const handleDelete = async () => {
-    if (!deleteFor) return;
-    try {
-      await remove.mutateAsync(deleteFor._id);
-      toast.success('Pre-outward deleted');
-      setDeleteFor(null);
-    } catch (error) {
-      toast.error('Could not delete the pre-outward', { description: getErrorMessage(error) });
-    }
-  };
+  const all = list.data ?? [];
+  const open = all.filter((item) => preOutwardTotals(item).left > 0);
+  const items = filter === 'all' ? all : filter === 'open' ? open : all.filter((item) => !open.includes(item));
+  const add = canCreate ? () => router.push('/operations/preoutward/form') : undefined;
+  const menu = menuFor && preOutwardTotals(menuFor);
 
   return (
     <Screen>
-      <Header title="Pre-Outwards" subtitle={openCount > 0 ? `${openCount} awaiting dispatch` : 'Nothing reserved'} />
-
+      <Header title="Pre-Outward" subtitle="Stock reserved for sale orders" />
       <ListBody<PreOutward, Filter>
-        items={filtered}
+        items={items}
         isLoading={list.isLoading}
         isError={list.isError}
         errorMessage={list.error ? getErrorMessage(list.error) : undefined}
         onRefresh={() => void list.refetch()}
         refreshing={list.isRefetching}
         keyExtractor={(item) => item._id}
-        searchFields={(item) => [item.preout_no, item.remarks]}
-        searchPlaceholder="Search pre-outward no…"
+        dateFilter={dateFilter}
+        noun="pre-outwards"
+        searchPlaceholder="Search pre-outward, order, commodity…"
+        searchFields={(item) => [
+          `#${item.preout_no}`,
+          `#${orderNoOf(item)}`,
+          commodityNames(item),
+          groupOf(item),
+          item.remarks,
+          ...item.allocations.map((row) => `#${row.entry_no}`),
+        ]}
         filters={[
-          { value: 'open', label: 'Awaiting dispatch', count: openCount },
-          { value: 'done', label: 'Fully dispatched', count: preOutwards.length - openCount },
-          { value: 'all', label: 'All', count: preOutwards.length },
+          { value: 'all', label: 'All', count: all.length },
+          { value: 'open', label: 'Bags to send', count: open.length },
+          { value: 'sent', label: 'All sent', count: all.length - open.length },
         ]}
         filterValue={filter}
         onFilterChange={setFilter}
+        sorts={[
+          { key: 'no', label: 'Pre-outward number', kind: 'number', value: (item) => item.preout_no },
+          { key: 'date', label: 'Date', kind: 'date', value: (item) => item.date },
+          { key: 'order', label: 'Sale order', kind: 'number', value: (item) => Number(orderNoOf(item)) || null },
+          { key: 'commodities', label: 'Commodities', value: commodityNames },
+          { key: 'group', label: 'Company group', value: groupOf },
+          { key: 'bags', label: 'Bags reserved', kind: 'number', value: (item) => preOutwardTotals(item).allocated },
+          { key: 'left', label: 'Bags to send', kind: 'number', value: (item) => preOutwardTotals(item).left },
+          { key: 'updated', label: 'Updated', kind: 'date', value: (item) => item.updatedAt },
+        ]}
+        summary={(visible) => {
+          const totals = visible.map(preOutwardTotals);
+          return {
+            title: 'Reserved',
+            bags: totals.reduce((sum, item) => sum + item.allocated, 0),
+            weight: totals.reduce((sum, item) => sum + item.weight, 0),
+            amount: totals.reduce((sum, item) => sum + item.amount, 0),
+          };
+        }}
         emptyTitle="No pre-outwards yet"
-        emptyDescription="Reserve stock here, then dispatch against it from the Outwards screen."
-        emptyActionLabel={canCreate ? 'New pre-outward' : undefined}
-        onEmptyAction={
-          canCreate ? () => setForm({ date: today(), company_group_id: '', allocations: [], remarks: '' }) : undefined
-        }
+        emptyDescription="Reserve stock for a sale order before it is sent."
+        emptyActionLabel={add && 'New pre-outward'}
+        onEmptyAction={add}
         renderItem={(item) => {
-          const remaining = item.total_bags_remaining ?? 0;
+          const totals = preOutwardTotals(item);
           return (
             <RecordCard
-              title={`Pre-outward ${item.preout_no}`}
-              subtitle={`${lookups.companyGroupName(refId(item.company_group_id))} · ${formatDate(item.date)}`}
-              badge={
-                remaining > 0
-                  ? { label: `${formatNumber(remaining)} to go`, tone: 'warning' }
-                  : { label: 'Dispatched', tone: 'success' }
-              }
-              accent={remaining > 0 ? 'warning' : undefined}
+              title={`Pre-Outward #${item.preout_no}`}
+              subtitle={[`Order #${orderNoOf(item)}`, formatDate(item.date), groupOf(item)].join(' · ')}
+              badge={preOutwardStatus(item)}
               fields={[
-                { label: 'Reserved', value: formatNumber(item.total_bags_allocated), emphasis: true },
-                { label: 'Dispatched', value: formatNumber(item.total_bags_dispatched) },
-                { label: 'Remaining', value: formatNumber(remaining) },
-                { label: 'Batches', value: item.allocations?.length ?? 0 },
+                { label: 'Commodities', value: commodityNames(item) },
+                { label: 'Reserved', value: `${formatNumber(totals.allocated)} bags`, emphasis: true },
+                { label: 'Sent', value: `${formatNumber(totals.sent)} bags` },
               ]}
+              footer={
+                <ProgressBar
+                  value={totals.allocated ? totals.sent / totals.allocated : 0}
+                  label={`${formatNumber(totals.sent)} of ${formatNumber(totals.allocated)} bags sent`}
+                />
+              }
+              onPress={() => router.push(`/operations/preoutward/${item._id}`)}
               onMenu={() => setMenuFor(item)}
             />
           );
         }}
       />
-
-      {canCreate && (
-        <Fab
-          label="Pre-outward"
-          onPress={() => setForm({ date: today(), company_group_id: '', allocations: [], remarks: '' })}
-        />
-      )}
+      {add && <Fab onPress={add} label="New pre-outward" />}
 
       <ActionSheet
         open={menuFor !== null}
         onClose={() => setMenuFor(null)}
-        title={menuFor ? `Pre-outward ${menuFor.preout_no}` : undefined}
+        title={menuFor ? `Pre-Outward #${menuFor.preout_no}` : undefined}
         actions={[
           {
-            label: 'Release unallocated bags',
-            icon: 'lock-open-outline',
-            disabled: !canUpdate || (menuFor?.total_bags_remaining ?? 0) === 0,
-            disabledReason: 'Nothing left to release',
-            onPress: () => menuFor && setReleaseFor(menuFor),
+            label: 'View details',
+            icon: 'eye-outline',
+            onPress: () => menuFor && router.push(`/operations/preoutward/${menuFor._id}`),
+          },
+          {
+            label: 'Create outward',
+            icon: 'cloud-upload-outline',
+            disabled: !can('outward:create') || !menu || menu.left <= 0,
+            disabledReason: can('outward:create') ? 'Every bag has been sent' : 'Your role cannot create outwards',
+            onPress: () => menuFor && router.push(`/operations/outward/form?preOutwardId=${menuFor._id}`),
+          },
+          {
+            label: 'Release unsent bags',
+            icon: 'arrow-undo-outline',
+            disabled: !canUpdate || !menu || menu.left <= 0,
+            disabledReason: canUpdate ? 'Every bag has been sent' : 'Your role cannot change this',
+            onPress: () => setReleasing(menuFor),
+          },
+          {
+            label: 'Edit',
+            icon: 'create-outline',
+            disabled: !canUpdate,
+            disabledReason: 'Your role cannot change this',
+            onPress: () => menuFor && router.push(`/operations/preoutward/form?id=${menuFor._id}`),
           },
           {
             label: 'Delete',
             icon: 'trash-outline',
             tone: 'danger',
-            disabled: !canDelete,
-            onPress: () => menuFor && setDeleteFor(menuFor),
+            disabled: !canDelete || !menu || menu.sent > 0,
+            disabledReason: canDelete ? PRE_OUTWARD_LOCKED : 'Your role cannot delete this',
+            onPress: () => setDeleting(menuFor),
           },
         ]}
       />
-
-      <Sheet
-        open={form !== null}
-        onClose={() => setForm(null)}
-        title="New pre-outward"
-        subtitle="Reserve stock for a dispatch"
-        footer={
-          <>
-            <Button label="Cancel" variant="outline" style={{ flex: 1 }} onPress={() => setForm(null)} />
-            <Button label="Reserve stock" style={{ flex: 2 }} loading={create.isPending} onPress={submit} />
-          </>
-        }
-      >
-        {form && (
-          <ScrollView contentContainerStyle={{ padding: theme.spacing.lg, gap: theme.spacing.lg }}>
-            <Field label="Date" required>
-              <DateField value={form.date} onChange={(date) => setForm({ ...form, date })} />
-            </Field>
-
-            <Field label="Company group" required hint="Stock is reserved within one group">
-              <Select
-                value={form.company_group_id}
-                options={lookups.companyGroupOptions}
-                onChange={(company_group_id) => setForm({ ...form, company_group_id, allocations: [] })}
-                title="Company group"
-                disabled={form.allocations.length > 0}
-              />
-            </Field>
-
-            <Text variant="label" tone="muted">
-              STOCK TO RESERVE
-            </Text>
-
-            <AllocationPicker
-              entries={ledger.data ?? []}
-              allocations={form.allocations}
-              onChange={(allocations) => setForm({ ...form, allocations })}
-              filter={(entry) => !form.company_group_id || refId(entry.company_group_id) === form.company_group_id}
-              emptyHint={form.company_group_id ? 'Pick the batches to hold for dispatch.' : 'Choose a company group first.'}
-            />
-
-            <Field label="Remarks">
-              <Input value={form.remarks} onChangeText={(remarks) => setForm({ ...form, remarks })} />
-            </Field>
-          </ScrollView>
-        )}
-      </Sheet>
-
-      <ConfirmSheet
-        open={releaseFor !== null}
-        onClose={() => setReleaseFor(null)}
-        onConfirm={doRelease}
-        loading={release.isPending}
-        tone="primary"
-        confirmLabel="Release"
-        title="Release unallocated bags?"
-        description={
-          releaseFor
-            ? `${formatNumber(releaseFor.total_bags_remaining)} reserved but undispatched bags will return to available stock.`
-            : undefined
-        }
-      />
-
-      <ConfirmSheet
-        open={deleteFor !== null}
-        onClose={() => setDeleteFor(null)}
-        onConfirm={handleDelete}
-        loading={remove.isPending}
-        title="Delete this pre-outward?"
-        description={
-          deleteFor ? `Pre-outward ${deleteFor.preout_no} will be removed and its reservation released.` : undefined
-        }
-      />
+      <ReleaseBags preOutward={releasing} onClose={() => setReleasing(null)} />
+      <DeletePreOutward preOutward={deleting} onClose={() => setDeleting(null)} />
     </Screen>
   );
 }

@@ -25,9 +25,9 @@ import {
 } from '@/features/stock/challan-details';
 import { ChallanFields } from '@/features/stock/challan-fields';
 import { RowList } from '@/features/stock/row-list';
-import { ledgerSources, overdrawn, without, type StockSource } from '@/features/stock/rows';
+import { ledgerSources, overdrawn, without, type StockSource, weightProblem } from '@/features/stock/rows';
 import { StockPicker } from '@/features/stock/stock-picker';
-import { bagWeightOf, challanNo, transferProblem } from '@/features/stock/transfer';
+import { bagWeightOf, challanNo } from '@/features/stock/transfer';
 import { useDefaultGroup } from '@/features/stock/use-default-group';
 import { useStockRows } from '@/features/stock/use-stock-rows';
 import { useDiscardGuard } from '@/hooks/use-discard-guard';
@@ -153,7 +153,7 @@ export default function StockTransferForm() {
   };
 
   const take = async (row: { ledger: string; bags: number; weight: number; date: string }, entry: StockSource) => {
-    const failure = transferProblem(entry, row);
+    const failure = weightProblem(entry, row);
     if (failure) {
       toast.error(failure);
       return false;
@@ -172,7 +172,7 @@ export default function StockTransferForm() {
     if (over) return { step: 'stock', key: 'rows', message: over };
     for (const row of editor.rows) {
       const entry = stock.find((item) => item.id === row.ledger);
-      const message = entry && transferProblem(entry, row);
+      const message = entry && weightProblem(entry, row);
       if (message) return { step: 'stock', key: 'rows', message };
     }
     if (!form.location) return { step: 'destination', key: 'location', message: 'Select the location it goes to' };

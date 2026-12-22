@@ -1,111 +1,126 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useState } from 'react';
 import { View } from 'react-native';
 
-import { useSaleOrder } from '@/api/operations-api';
+import { useSaleOrder, type SaleOrder } from '@/api/operations-api';
 import { getErrorMessage } from '@/api/request';
+import { SummaryStrip } from '@/components/summary-strip';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, SectionHeader } from '@/components/ui/card';
 import { ErrorState, Loading } from '@/components/ui/feedback';
 import { DetailRow } from '@/components/ui/misc';
-import { Body, Header, Screen } from '@/components/ui/screen';
+import { ActionBar, Body, Header, Screen } from '@/components/ui/screen';
 import { Text } from '@/components/ui/text';
-import { useMasterLookups } from '@/features/operations/lookups';
-import { useModulePermissions } from '@/hooks/use-permissions';
-import { formatCurrency, formatDate, formatDateTime, formatNumber, refId } from '@/lib/format';
+import { CompleteOrder } from '@/features/outward/order-actions';
+import { canToggleOrder, COMPLETE_NEEDS_OUTWARD, orderStatus, orderTotals } from '@/features/outward/sale-order';
+import { useGoBack } from '@/hooks/use-go-back';
+import { usePermissions } from '@/hooks/use-permissions';
+import { formatCurrency, formatDate, formatDateTime, formatNumber, refLabel } from '@/lib/format';
 import { useTheme } from '@/theme';
 
+/** One sale order: who ordered it, and each grade with its price. */
 export default function SaleOrderDetailScreen() {
-  const theme = useTheme();
-  const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const lookups = useMasterLookups();
-  const { data: order, isLoading, isError, error, refetch } = useSaleOrder(id);
-  const { canUpdate } = useModulePermissions('saleorder');
+  const router = useRouter();
+  const theme = useTheme();
+  const goBack = useGoBack('/operations/saleorder');
+  const { can } = usePermissions();
+  const canUpdate = can('saleorder:update');
+  const { data: order, error, refetch } = useSaleOrder(id);
+  const [completing, setCompleting] = useState<SaleOrder | null>(null);
 
-  if (isLoading) {
+  if (!order) {
     return (
       <Screen>
-        <Header title="Sale order" />
-        <Loading label="Loading order…" />
+        <Header title="Sale order" onBack={goBack} />
+        {error ? (
+          <ErrorState message={getErrorMessage(error)} onRetry={() => void refetch()} />
+        ) : (
+          <Loading label="Loading sale order…" />
+        )}
       </Screen>
     );
   }
 
-  if (isError || !order) {
-    return (
-      <Screen>
-        <Header title="Sale order" />
-        <ErrorState message={error ? getErrorMessage(error) : undefined} onRetry={() => void refetch()} />
-      </Screen>
-    );
-  }
-
-  const totals = (order.orders ?? []).reduce(
-    (acc, line) => ({
-      bags: acc.bags + (line.bags || 0),
-      weight: acc.weight + (line.total_weight || 0),
-      value: acc.value + (line.total_weight || 0) * (line.rate || 0),
-    }),
-    { bags: 0, weight: 0, value: 0 }
-  );
+  const totals = orderTotals(order.orders);
+  const mayReserve = can('preoutward:create') && !order.is_completed;
 
   return (
-    <Screen edges={['top']}>
+    <Screen>
       <Header
-        title={`Order ${order.order_no}`}
-        subtitle={lookups.vendorName(refId(order.vendor_id))}
+        title={`Sale order #${order.order_no}`}
+        subtitle={refLabel(order.vendor_id, 'vendor_name')}
+        onBack={goBack}
         right={
           canUpdate ? (
             <Button
               icon="create-outline"
               variant="outline"
               size="sm"
-              accessibilityLabel="Edit order"
+              accessibilityLabel="Edit sale order"
               onPress={() => router.push(`/operations/saleorder/form?id=${order._id}`)}
             />
           ) : undefined
         }
       />
-
-      <Body>
+      <Body readOnly>
         <Card>
-          <View style={{ marginBottom: theme.spacing.md }}>
-            <Badge label={order.is_completed ? 'Completed' : 'Open'} tone={order.is_completed ? 'success' : 'warning'} />
-          </View>
-          <DetailRow label="Order date" value={formatDate(order.date)} />
-          <DetailRow label="Deliver by" value={order.delivery_by_date ? formatDate(order.delivery_by_date) : null} />
-          <DetailRow label="Total bags" value={formatNumber(totals.bags)} />
-          <DetailRow label="Total weight" value={`${formatNumber(totals.weight)} kg`} />
-          <DetailRow label="Order value" value={formatCurrency(totals.value)} emphasis />
+          <Badge {...orderStatus(order)} style={{ marginBottom: theme.spacing.md }} />
+          <DetailRow label="Buyer" value={refLabel(order.vendor_id, 'vendor_name')} emphasis />
+          <DetailRow label="Date" value={formatDate(order.date)} />
+          <DetailRow label="Delivery by" value={order.delivery_by_date ? formatDate(order.delivery_by_date) : null} />
+          <DetailRow label="Items" value={order.orders.length} />
+          <DetailRow label="Created" value={formatDateTime(order.createdAt)} />
+          <DetailRow label="Updated" value={formatDateTime(order.updatedAt)} />
         </Card>
 
-        <SectionHeader title="Order lines" caption={`${order.orders?.length ?? 0} lines`} />
+        <SummaryStrip title="Ordered" bags={totals.bags} weight={totals.weight} amount={totals.amount} />
 
-        {(order.orders ?? []).map((line, index) => (
-          <Card key={line._id ?? index}>
-            <View style={{ flexDirection: 'row', gap: theme.spacing.md, marginBottom: theme.spacing.sm }}>
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text variant="bodyStrong">
-                  {lookups.commodityName(refId(line.commodity_id))} · {lookups.gradeName(refId(line.grade_id))}
-                </Text>
-                <Text variant="caption" tone="muted">
-                  {formatNumber(line.bags)} bags
-                </Text>
-              </View>
-              <Text variant="bodyStrong" tone="primary" numeric>
-                {formatCurrency((line.total_weight || 0) * (line.rate || 0))}
+        <View style={{ gap: theme.spacing.md }}>
+          <SectionHeader title={`Items (${order.orders.length})`} />
+          {order.orders.map((line, index) => (
+            <Card key={line._id ?? index}>
+              <Text variant="bodyStrong">{refLabel(line.grade_id, 'grade_name')}</Text>
+              <Text variant="caption" tone="muted" style={{ marginBottom: theme.spacing.sm }}>
+                {refLabel(line.commodity_id, 'commodity_name')}
               </Text>
-            </View>
-            <DetailRow label="Weight" value={`${formatNumber(line.total_weight)} kg`} />
-            <DetailRow label="Rate" value={`${formatCurrency(line.rate)}/kg`} />
-          </Card>
-        ))}
+              <DetailRow label="Bags" value={formatNumber(line.bags)} />
+              <DetailRow label="Weight" value={`${formatNumber(line.total_weight)} kg`} />
+              <DetailRow label="Rate" value={`${formatCurrency(line.rate)}/kg`} />
+              <DetailRow label="Value" value={formatCurrency(line.total_weight * line.rate)} emphasis />
+            </Card>
+          ))}
+        </View>
 
-        <Text variant="caption" tone="faint" style={{ textAlign: 'center' }}>
-          Created {formatDateTime(order.createdAt)} · Updated {formatDateTime(order.updatedAt)}
-        </Text>
+        {canUpdate && !canToggleOrder(order) && (
+          <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>
+            {COMPLETE_NEEDS_OUTWARD}.
+          </Text>
+        )}
       </Body>
+      {((canUpdate && canToggleOrder(order)) || mayReserve) && (
+        <ActionBar>
+          {canUpdate && canToggleOrder(order) && (
+            <Button
+              label={order.is_completed ? 'Reopen order' : 'Mark completed'}
+              icon={order.is_completed ? 'refresh-outline' : 'checkmark-circle-outline'}
+              variant="outline"
+              style={{ flex: 1 }}
+              onPress={() => setCompleting(order)}
+            />
+          )}
+          {mayReserve && (
+            <Button
+              label="Reserve stock"
+              icon="file-tray-full-outline"
+              style={{ flex: 1 }}
+              onPress={() => router.push(`/operations/preoutward/form?orderId=${order._id}`)}
+            />
+          )}
+        </ActionBar>
+      )}
+      <CompleteOrder order={completing} onClose={() => setCompleting(null)} />
     </Screen>
   );
 }

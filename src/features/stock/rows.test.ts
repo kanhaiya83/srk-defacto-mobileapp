@@ -8,8 +8,10 @@ import {
   preLotSources,
   quantityProblem,
   suggestWeight,
+  takeProblem,
   usedByLots,
   valueOf,
+  weightProblem,
   without,
   type StockSource,
 } from './rows';
@@ -112,5 +114,26 @@ describe('a pre-lot as stock for lots', () => {
     // The other row holds 5, so this one may go down to 3.
     expect(floorOf(rows[0], rows, used)).toEqual({ bags: 3, weight: 150 });
     expect(floorOf(rows[2], rows, used)).toEqual({ bags: 0, weight: 0 });
+  });
+});
+
+describe('weight taken with its bags', () => {
+  const entry = { id: 'e', entryNo: 'IS-1-1', left: { bags: 10, weight: 500 } } as StockSource;
+  const row = (bags: number, weight: number) => newRow({ ledger: 'e', bags, weight, date: '2026-05-01' });
+
+  it('lets part of an entry go, and all of it', () => {
+    expect(weightProblem(entry, { bags: 4, weight: 200 })).toBeNull();
+    expect(weightProblem(entry, { bags: 10, weight: 500 })).toBeNull();
+  });
+  it('keeps bags and weight together', () => {
+    expect(weightProblem(entry, { bags: 10, weight: 480 })).toMatch(/must take all 500 kg/);
+    expect(weightProblem(entry, { bags: 4, weight: 500 })).toMatch(/6 bags would stay with none/);
+    expect(weightProblem(entry, { bags: 4, weight: 0 })).toMatch(/above 0/);
+  });
+  it('adds up the rows of an entry, and lets saved ones be', () => {
+    expect(takeProblem([row(4, 200), row(6, 300)], [entry])).toBeNull();
+    expect(takeProblem([row(4, 200), row(6, 250)], [entry])).toMatch(/must take all/);
+    expect(takeProblem([row(4, 200), row(7, 250)], [entry])).toMatch(/only 10 bags/);
+    expect(takeProblem([row(10, 450)], [entry], [row(4, 200), row(6, 250)])).toBeNull();
   });
 });

@@ -74,7 +74,7 @@ test('move stock on one truck', async ({ page, api }) => {
 
   // All the bags may not leave weight behind.
   await load(page, 2, '50', '2400');
-  await toastText(page, new RegExp(`#${entry(2)}: moving all 50 bags left must move all 2,500 kg`));
+  await toastText(page, new RegExp(`#${entry(2)}: all 50 bags left must take all 2,500 kg`));
   await field(page, 'Total weight').fill('2500');
   await button(page, 'Add bags').click();
   await load(page, 1, '20');
