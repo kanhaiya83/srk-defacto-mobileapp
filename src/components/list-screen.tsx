@@ -6,6 +6,7 @@ import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DateRangeFilter } from './filters/date-range-filter';
+import { FieldFilterButton, type FieldFilterState } from './filters/field-filters';
 import { SummaryStrip, type SummaryStripProps } from './summary-strip';
 import { Button, IconButton } from './ui/button';
 import { Sheet } from './ui/sheet';
@@ -59,6 +60,7 @@ export function ListBody<Item, FilterValue extends string = string>({
   filterValue,
   onFilterChange,
   dateFilter,
+  fieldFilters,
   noun = 'records',
   summary,
   emptyTitle,
@@ -91,6 +93,8 @@ export function ListBody<Item, FilterValue extends string = string>({
   filterValue?: FilterValue;
   onFilterChange?: (value: FilterValue) => void;
   dateFilter?: DateRangeFilterState;
+  /** Filters by company, commodity, place… behind one button. The caller applies them to `items`. */
+  fieldFilters?: Pick<FieldFilterState<never>, 'fields' | 'values' | 'count' | 'set' | 'clear'>;
   /** What the list holds, lower case plural: "GRNs". */
   noun?: string;
   /** Totals of the rows on show, after search and filters. */
@@ -164,9 +168,10 @@ export function ListBody<Item, FilterValue extends string = string>({
           }
         />
       )}
-      {(dateFilter || toolbar) && (
+      {(dateFilter || fieldFilters || toolbar) && (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: theme.spacing.sm }}>
           {dateFilter && <DateRangeFilter filter={dateFilter} loading={refreshing && dateFilter.isActive} />}
+          {fieldFilters && <FieldFilterButton filter={fieldFilters} found={visible.length} noun={noun} />}
           {toolbar}
         </View>
       )}
@@ -215,6 +220,15 @@ export function ListBody<Item, FilterValue extends string = string>({
               actionLabel="Clear search"
               actionIcon="close"
               onAction={() => setQuery('')}
+            />
+          ) : fieldFilters?.count ? (
+            <EmptyState
+              icon="funnel-outline"
+              title="No matches"
+              description={`No ${noun} match these filters.`}
+              actionLabel="Clear filters"
+              actionIcon="close"
+              onAction={fieldFilters.clear}
             />
           ) : dateFilter?.isActive ? (
             <DateFilterEmpty filter={dateFilter} noun={noun} />

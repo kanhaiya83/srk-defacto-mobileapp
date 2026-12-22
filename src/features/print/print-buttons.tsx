@@ -28,16 +28,19 @@ export function usePrint() {
 export function PrintButtons({
   make,
   disabled,
+  what,
 }: {
   make: () => PrintDocument | Promise<PrintDocument>;
   disabled?: boolean;
+  /** Names the document, where the screen is about something else: "Print GRN". */
+  what?: string;
 }) {
   const theme = useTheme();
   const { busy, run } = usePrint();
   return (
     <View style={{ flexDirection: 'row', gap: theme.spacing.md }}>
       <Button
-        label="Print"
+        label={what ? `Print ${what}` : 'Print'}
         icon="print-outline"
         variant="outline"
         style={{ flex: 1 }}
@@ -47,7 +50,7 @@ export function PrintButtons({
       />
       {canSharePdf && (
         <Button
-          label="Share PDF"
+          label={what ? `Share ${what} PDF` : 'Share PDF'}
           icon="share-outline"
           variant="outline"
           style={{ flex: 1 }}

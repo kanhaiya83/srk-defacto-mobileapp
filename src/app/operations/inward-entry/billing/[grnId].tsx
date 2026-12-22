@@ -1,328 +1,265 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { View } from 'react-native';
 
 import {
+  useBillAssignments,
   useBillEntriesByGrn,
-  useCreateBillEntry,
-  useGenerateGrnEntries,
+  useDeleteBillEntry,
+  useGenerateGrnEntry,
+  useInwardEntries,
+  useInwardWeighBridgeEntries,
   type BillEntry,
 } from '@/api/operations-api';
 import { getErrorMessage } from '@/api/request';
+import { ProgressBar } from '@/components/progress-bar';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, SectionHeader } from '@/components/ui/card';
-import { DateField } from '@/components/ui/date-field';
-import { Loading } from '@/components/ui/feedback';
-import { Field, Input, NumberInput } from '@/components/ui/field';
-import { Accordion, Callout, DetailRow } from '@/components/ui/misc';
-import { Select } from '@/components/ui/select';
+import { EmptyState, ErrorState, Loading } from '@/components/ui/feedback';
+import { Callout, DetailRow } from '@/components/ui/misc';
 import { ActionBar, Body, Header, Screen } from '@/components/ui/screen';
+import { ConfirmSheet } from '@/components/ui/sheet';
 import { Text } from '@/components/ui/text';
 import { toast } from '@/components/ui/toast';
-import { computeBill, isIntraState, isValidEwayNumber } from '@/features/operations/bill-maths';
+import { ScopeMemos } from '@/features/memos/scope-memos';
+import { gradesOfGrn } from '@/features/memos/scopes';
+import { BillCard } from '@/features/operations/bill-card';
+import { GRN_STAGE, grnBilling, inwardBlockedBy, isBillingLocked } from '@/features/operations/inward';
 import { useMasterLookups } from '@/features/operations/lookups';
-import { formatCurrency, formatNumber, refId, today } from '@/lib/format';
+import { useCreateInward } from '@/features/operations/pending-inwards';
+import { useDiscardGuard } from '@/hooks/use-discard-guard';
+import { useGoBack } from '@/hooks/use-go-back';
+import { useModulePermissions, usePermissions } from '@/hooks/use-permissions';
+import { toastApiError } from '@/lib/api-error';
+import { formatCurrency, formatDate, formatNumber, refId } from '@/lib/format';
+import { wbiOfGrn } from '@/lib/grn-wbi';
 import { useTheme } from '@/theme';
 
-type Charges = {
-  amount: number | '';
-  other_exp1: number | '';
-  other_exp2: number | '';
-  other_exp3: number | '';
-  adhat_exp: number | '';
-  dalali: number | '';
-  kkc: number | '';
-  mandi_tax: number | '';
-  labour_exp: number | '';
-  transport_amount: number | '';
-  discount: number | '';
-};
-
-const blankCharges = (): Charges => ({
-  amount: '',
-  other_exp1: '',
-  other_exp2: '',
-  other_exp3: '',
-  adhat_exp: '',
-  dalali: '',
-  kkc: '',
-  mandi_tax: '',
-  labour_exp: '',
-  transport_amount: '',
-  discount: '',
-});
-
-const EXPENSE_FIELDS: { key: keyof Charges; label: string }[] = [
-  { key: 'adhat_exp', label: 'Adhat' },
-  { key: 'dalali', label: 'Dalali' },
-  { key: 'kkc', label: 'KKC' },
-  { key: 'mandi_tax', label: 'Mandi tax' },
-  { key: 'labour_exp', label: 'Labour' },
-  { key: 'transport_amount', label: 'Transport' },
-  { key: 'other_exp1', label: 'Other 1' },
-  { key: 'other_exp2', label: 'Other 2' },
-  { key: 'other_exp3', label: 'Other 3' },
-];
-
 /**
- * Purchase bill against a GRN line.
- *
- * Totals recompute on every keystroke and are pinned in a summary card, because
- * the number the operator is checking against the paper bill is the net amount,
- * not any of the twelve inputs that feed it.
+ * The purchase bills of one GRN and how each is shared out over its entries.
+ * When every bag is billed and assigned, the last button puts it all in stock.
  */
-export default function BillEntryScreen() {
+export default function GrnBillingScreen() {
   const theme = useTheme();
   const router = useRouter();
-  const { grnId, item: itemId } = useLocalSearchParams<{ grnId: string; item: string }>();
+  const { grnId } = useLocalSearchParams<{ grnId: string }>();
+  const goBack = useGoBack('/operations/inward-entry');
   const lookups = useMasterLookups();
+  const { can } = usePermissions();
+  const { canCreate } = useModulePermissions('billing');
 
-  const grns = useGenerateGrnEntries();
-  const existingBills = useBillEntriesByGrn(grnId ?? '');
-  const create = useCreateBillEntry();
+  const grnQuery = useGenerateGrnEntry(grnId);
+  const bills = useBillEntriesByGrn(grnId);
+  const assignments = useBillAssignments(grnId);
+  const inwards = useInwardEntries(null, can('inward-entry:read'));
+  const { data: wbis } = useInwardWeighBridgeEntries(null, can('wbi:read'));
+  const remove = useDeleteBillEntry();
+  const { create, creating, confirmSheet } = useCreateInward();
 
-  const grn = (grns.data ?? []).find((entry) => entry._id === grnId);
-  const item = grn?.entries?.find((entry) => entry._id === itemId);
+  const [open, setOpen] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<BillEntry | null>(null);
+  const [touched, setTouched] = useState<string[]>([]);
+  const { dialog } = useDiscardGuard(touched.length > 0);
 
-  const [companyId, setCompanyId] = useState('');
-  const [partyId, setPartyId] = useState('');
-  const [agentId, setAgentId] = useState('');
-  const [billNo, setBillNo] = useState('');
-  const [billDate, setBillDate] = useState(today());
-  const [ewayNo, setEwayNo] = useState('');
-  const [totalBags, setTotalBags] = useState<number | ''>('');
-  const [billWeight, setBillWeight] = useState<number | ''>('');
-  const [taxRate, setTaxRate] = useState<number | ''>(5);
-  const [charges, setCharges] = useState<Charges>(blankCharges);
-  const [remarks, setRemarks] = useState('');
-
-  /** Bags on this GRN line minus what previous bills already claimed. */
-  const remainingBags = useMemo(() => {
-    if (!item) return 0;
-    const claimed = (existingBills.data ?? [])
-      .filter((bill) => bill.grn_entry_item_id === item._id)
-      .reduce((sum, bill) => sum + (bill.total_bags || 0), 0);
-    return (item.bags_used || 0) - claimed;
-  }, [item, existingBills.data]);
-
-  const party = lookups.raw.vendors.find((vendor) => vendor._id === partyId);
-
-  const computed = computeBill(
-    {
-      amount: Number(charges.amount || 0),
-      other_exp1: Number(charges.other_exp1 || 0),
-      other_exp2: Number(charges.other_exp2 || 0),
-      other_exp3: Number(charges.other_exp3 || 0),
-      adhat_exp: Number(charges.adhat_exp || 0),
-      dalali: Number(charges.dalali || 0),
-      kkc: Number(charges.kkc || 0),
-      mandi_tax: Number(charges.mandi_tax || 0),
-      labour_exp: Number(charges.labour_exp || 0),
-      transport_amount: Number(charges.transport_amount || 0),
-      discount: Number(charges.discount || 0),
-      bill_weight: Number(billWeight || 0),
-    },
-    { taxRatePercent: Number(taxRate || 0), partyState: party?.state, hasParty: Boolean(party) }
-  );
-
-  const submit = async () => {
-    if (!companyId) return toast.error('Company is required');
-    if (!partyId) return toast.error('Party is required');
-    if (!billNo) return toast.error('Bill number is required');
-    if (totalBags === '' || Number(totalBags) <= 0) return toast.error('Total bags must be greater than 0');
-    if (Number(totalBags) > remainingBags) return toast.error(`Cannot exceed the remaining bags (${remainingBags})`);
-    if (!isValidEwayNumber(ewayNo)) return toast.error('E-way number must be exactly 12 digits');
-
-    const payload = {
-      grn_id: grnId,
-      grn_entry_item_id: itemId,
-      commodity_id: item?.commodity_id,
-      grade_id: item?.grade_id,
-      baradana_type_id: item?.bag_type_id,
-      company_id: companyId,
-      party_id: partyId,
-      agent_id: agentId || undefined,
-      bill_no: billNo,
-      bill_date: billDate,
-      eway_no: ewayNo,
-      total_bags: Number(totalBags),
-      bill_weight: Number(billWeight || 0),
-      amount: Number(charges.amount || 0),
-      other_exp1: Number(charges.other_exp1 || 0),
-      other_exp2: Number(charges.other_exp2 || 0),
-      other_exp3: Number(charges.other_exp3 || 0),
-      adhat_exp: Number(charges.adhat_exp || 0),
-      dalali: Number(charges.dalali || 0),
-      kkc: Number(charges.kkc || 0),
-      mandi_tax: Number(charges.mandi_tax || 0),
-      labour_exp: Number(charges.labour_exp || 0),
-      transport_amount: Number(charges.transport_amount || 0),
-      discount: Number(charges.discount || 0),
-      remarks,
-      ...computed,
-    } as unknown as BillEntry;
-
-    try {
-      await create.mutateAsync(payload);
-      toast.success('Bill created', { description: `Net ${formatCurrency(computed.net_amount)}` });
-      router.back();
-    } catch (error) {
-      toast.error('Could not create the bill', { description: getErrorMessage(error) });
-    }
-  };
-
-  if (grns.isLoading) {
+  const grn = grnQuery.data;
+  const queries = can('inward-entry:read') ? [grnQuery, bills, assignments, inwards] : [grnQuery, bills, assignments];
+  if (!grn || queries.some((query) => !query.data)) {
+    const failed = queries.find((query) => query.isError);
     return (
       <Screen>
-        <Header title="New bill" />
-        <Loading label="Loading GRN line…" />
+        <Header title="Bills" onBack={goBack} />
+        {failed ? (
+          <ErrorState message={getErrorMessage(failed.error)} onRetry={() => void failed.refetch()} />
+        ) : (
+          <Loading label="Loading bills…" />
+        )}
       </Screen>
     );
   }
 
-  return (
-    <Screen edges={['top']}>
-      <Header
-        title="New bill"
-        subtitle={item ? `${lookups.commodityName(item.commodity_id)} · ${lookups.gradeName(item.grade_id)}` : 'GRN line'}
-      />
+  const rows = assignments.data ?? [];
+  const list = bills.data ?? [];
+  const billing = grnBilling(grn, list, rows, inwards.data ?? []);
+  const locked = isBillingLocked(grn, inwards.data ?? []);
+  const blocked = inwardBlockedBy(billing);
+  const wbi = wbiOfGrn(wbis, grn);
+  const entries = grn.entries ?? [];
+  const openForm = (id?: string) =>
+    router.push(`/operations/inward-entry/billing/bill?grn=${grn._id}${id ? `&id=${id}` : ''}`);
+  const touch = (id: string, changed: boolean) =>
+    setTouched((current) => [...current.filter((other) => other !== id), ...(changed ? [id] : [])]);
 
+  const handleDelete = async () => {
+    if (!deleting) return;
+    try {
+      await remove.mutateAsync(deleting._id);
+      toast.success(`Bill ${deleting.bill_no} deleted`);
+      touch(deleting._id, false);
+      setDeleting(null);
+    } catch (error) {
+      toastApiError(error, 'Could not delete the bill');
+    }
+  };
+
+  return (
+    <Screen>
+      <Header
+        title={`GRN ${grn.grn_id}`}
+        subtitle={[wbi?.vehicle_no || 'No vehicle', formatDate(grn.date)].join(' · ')}
+        onBack={goBack}
+      />
       <Body>
-        {item && (
+        <Card style={{ gap: theme.spacing.md }}>
+          <Badge {...GRN_STAGE[billing.stage]} />
+          <ProgressBar
+            value={billing.progress}
+            label={`${formatNumber(billing.bags)} of ${formatNumber(grn.total_bags)} bags billed`}
+          />
+          <View>
+            <DetailRow
+              label="Bags without a bill"
+              value={formatNumber(billing.pending)}
+              tone={billing.pending ? 'warning' : 'success'}
+            />
+            <DetailRow label="Billed weight" value={`${formatNumber(billing.weight)} kg`} />
+            <DetailRow label="Billed amount" value={formatCurrency(billing.amount)} emphasis />
+          </View>
+        </Card>
+
+        {locked && (
           <Callout
-            tone={remainingBags > 0 ? 'info' : 'warning'}
-            icon="cube-outline"
-            title={`${formatNumber(remainingBags)} of ${formatNumber(item.bags_used)} bags still to bill`}
-            description={`GRN ${grn?.grn_id} · ${lookups.bagConfigName(item.bag_type_id)}`}
+            tone="info"
+            icon="lock-closed-outline"
+            title="In stock, so the bills are locked"
+            description="Bill no, bill date, e-way no, agent and remarks can still be corrected."
           />
         )}
 
-        <Card>
-          <SectionHeader title="Parties" />
-          <View style={{ gap: theme.spacing.lg }}>
-            <Field label="Company" required hint="The entity raising this purchase">
-              <Select value={companyId} options={lookups.companyOptions} onChange={setCompanyId} title="Company" />
-            </Field>
-            <Field label="Party" required hint="Who the goods were bought from">
-              <Select value={partyId} options={lookups.vendorOptions} onChange={setPartyId} title="Party" />
-            </Field>
-            {!!party && (
-              <Text variant="caption" tone="muted">
-                {party.state ? `${party.state} · ` : ''}
-                {isIntraState(party.state) ? 'Intra-state — CGST + SGST' : 'Inter-state — IGST'}
-              </Text>
-            )}
-          </View>
-        </Card>
-
-        <Card>
-          <SectionHeader title="Bill" />
-          <View style={{ gap: theme.spacing.lg }}>
-            <View style={{ flexDirection: 'row', gap: theme.spacing.md }}>
-              <Field label="Bill no" required style={{ flex: 1 }}>
-                <Input value={billNo} onChangeText={setBillNo} autoCapitalize="characters" />
-              </Field>
-              <Field label="Bill date" required style={{ flex: 1 }}>
-                <DateField value={billDate} onChange={setBillDate} />
-              </Field>
-            </View>
-
-            <Field label="E-way no" hint="12 digits, if applicable">
-              <Input
-                value={ewayNo}
-                onChangeText={setEwayNo}
-                keyboardType="number-pad"
-                error={Boolean(ewayNo) && !isValidEwayNumber(ewayNo)}
+        <View style={{ gap: theme.spacing.md }}>
+          <SectionHeader
+            title={`Bills (${list.length})`}
+            caption={
+              !list.length
+                ? undefined
+                : locked
+                  ? 'Open a bill to see how it was assigned'
+                  : 'Open a bill to assign it to the entries'
+            }
+            action={
+              canCreate && !locked && billing.pending > 0 ? (
+                <Button label="Add bill" icon="add" variant="outline" size="sm" onPress={() => openForm()} />
+              ) : undefined
+            }
+          />
+          {list.length === 0 && (
+            <Card>
+              <EmptyState
+                icon="receipt-outline"
+                title="No bills yet"
+                description="Add the bills that came with this truck."
               />
-            </Field>
-
-            <View style={{ flexDirection: 'row', gap: theme.spacing.md }}>
-              <Field
-                label="Total bags"
-                required
-                style={{ flex: 1 }}
-                error={totalBags !== '' && Number(totalBags) > remainingBags ? `Max ${remainingBags}` : undefined}
-              >
-                <NumberInput
-                  value={totalBags}
-                  onChangeValue={setTotalBags}
-                  error={totalBags !== '' && Number(totalBags) > remainingBags}
-                />
-              </Field>
-              <Field label="Bill weight" style={{ flex: 1 }}>
-                <NumberInput value={billWeight} onChangeValue={setBillWeight} suffix="kg" />
-              </Field>
-            </View>
-
-            <Field label="Goods amount" required hint="Before expenses and GST">
-              <NumberInput
-                value={charges.amount}
-                onChangeValue={(value) => setCharges({ ...charges, amount: value })}
-                suffix="₹"
-              />
-            </Field>
-          </View>
-        </Card>
-
-        <Card>
-          <Accordion title="Expenses" caption="All expense lines are taxable">
-            <View style={{ gap: theme.spacing.md, paddingTop: theme.spacing.sm }}>
-              {EXPENSE_FIELDS.map((expense) => (
-                <Field key={expense.key} label={expense.label}>
-                  <NumberInput
-                    value={charges[expense.key]}
-                    onChangeValue={(value) => setCharges({ ...charges, [expense.key]: value })}
-                    suffix="₹"
-                  />
-                </Field>
-              ))}
-            </View>
-          </Accordion>
-        </Card>
-
-        <Card>
-          <SectionHeader title="Tax and settlement" />
-          <View style={{ gap: theme.spacing.lg }}>
-            <View style={{ flexDirection: 'row', gap: theme.spacing.md }}>
-              <Field label="GST rate" style={{ flex: 1 }}>
-                <NumberInput value={taxRate} onChangeValue={setTaxRate} suffix="%" />
-              </Field>
-              <Field label="Discount" style={{ flex: 1 }}>
-                <NumberInput
-                  value={charges.discount}
-                  onChangeValue={(value) => setCharges({ ...charges, discount: value })}
-                  suffix="₹"
-                />
-              </Field>
-            </View>
-            <Field label="Remarks">
-              <Input value={remarks} onChangeText={setRemarks} />
-            </Field>
-          </View>
-        </Card>
-
-        <Card>
-          <SectionHeader title="Summary" />
-          <DetailRow label="Rate" value={computed.rate ? `${formatCurrency(computed.rate)}/kg` : null} />
-          <DetailRow label="Before GST" value={formatCurrency(computed.amount_before_gst)} />
-          {computed.igst > 0 ? (
-            <DetailRow label="IGST" value={formatCurrency(computed.igst)} />
-          ) : (
-            <>
-              <DetailRow label="CGST" value={formatCurrency(computed.cgst)} />
-              <DetailRow label="SGST" value={formatCurrency(computed.sgst)} />
-            </>
+            </Card>
           )}
-          <DetailRow label="After GST" value={formatCurrency(computed.amount_after_gst)} />
-          <DetailRow label="Discount" value={formatCurrency(Number(charges.discount || 0))} />
-          <DetailRow label="Net payable" value={formatCurrency(computed.net_amount)} emphasis />
+          {list.map((bill, index) => (
+            <BillCard
+              key={bill._id}
+              index={index}
+              bill={bill}
+              grn={grn}
+              assignments={rows}
+              lookups={lookups}
+              locked={locked}
+              open={open === bill._id}
+              onToggle={() => setOpen(open === bill._id ? null : bill._id)}
+              onTouched={(changed) => touch(bill._id, changed)}
+              onEdit={() => openForm(bill._id)}
+              onDelete={() => setDeleting(bill)}
+            />
+          ))}
+        </View>
+
+        <Card>
+          <SectionHeader
+            title={`GRN entries (${entries.length})`}
+            caption="What arrived, and how much of it the bills cover"
+          />
+          {entries.map((line, index) => {
+            const own = rows.filter((row) => row.grn_entry_item_id === line._id);
+            const bags = own.reduce((sum, row) => sum + (row.assigned_bags || 0), 0);
+            const weight = own.reduce((sum, row) => sum + (row.assigned_weight || 0), 0);
+            return (
+              <View
+                key={line._id}
+                style={{
+                  flexDirection: 'row',
+                  gap: theme.spacing.md,
+                  paddingVertical: theme.spacing.md,
+                  borderTopWidth: index ? 1 : 0,
+                  borderTopColor: theme.colors.border,
+                }}
+              >
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text variant="bodyStrong">
+                    {index + 1}. {lookups.commodityName(line.commodity_id)} · {lookups.gradeName(line.grade_id)}
+                  </Text>
+                  <Text variant="caption" tone="muted">
+                    {lookups.bagConfigName(refId(line.bag_type_id))} · {lookups.locationName(line.location_id)} /{' '}
+                    {lookups.subLocationName(line.location_id, line.sub_location_id)}
+                  </Text>
+                  <Text variant="caption" tone={bags ? 'success' : 'muted'} numeric>
+                    {bags ? `Assigned: ${formatNumber(bags)} bags, ${formatNumber(weight)} kg` : 'Nothing assigned yet'}
+                  </Text>
+                </View>
+                <Text variant="bodyStrong" numeric>
+                  {formatNumber(line.bags_used)} bags
+                </Text>
+              </View>
+            );
+          })}
+        </Card>
+
+        <Card>
+          <SectionHeader title="Memos" caption="They show on this inward's stock wherever it is used next." />
+          <ScopeMemos
+            scopeType="GRN"
+            scopeId={grn._id}
+            title={`GRN ${grn.grn_id}`}
+            grades={gradesOfGrn(entries, lookups.gradeName)}
+          />
         </Card>
       </Body>
 
-      <ActionBar>
-        <Button label="Cancel" variant="outline" style={{ flex: 1 }} onPress={() => router.back()} />
-        <Button label="Create bill" style={{ flex: 2 }} loading={create.isPending} onPress={submit} />
-      </ActionBar>
+      {billing.stage !== 'done' && can('inward-entry:create') && (
+        <ActionBar>
+          <View style={{ flex: 1, gap: theme.spacing.sm }}>
+            {!!blocked && (
+              <Text variant="caption" tone="muted" style={{ textAlign: 'center' }}>
+                {blocked}
+              </Text>
+            )}
+            <Button
+              label="Create inward"
+              icon="download-outline"
+              fullWidth
+              disabled={Boolean(blocked) || touched.length > 0}
+              loading={creating === grn._id}
+              onPress={() => create(grn)}
+            />
+          </View>
+        </ActionBar>
+      )}
+
+      <ConfirmSheet
+        open={deleting !== null}
+        onClose={() => setDeleting(null)}
+        onConfirm={() => void handleDelete()}
+        loading={remove.isPending}
+        title={deleting ? `Delete bill ${deleting.bill_no}?` : ''}
+        description="Its assignment to the GRN's entries is removed too."
+      />
+      {confirmSheet}
+      {dialog}
     </Screen>
   );
 }

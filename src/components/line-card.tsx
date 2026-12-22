@@ -3,6 +3,7 @@ import { type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 
+import { Badge, type BadgeTone } from './ui/badge';
 import { IconButton } from './ui/button';
 import { Card } from './ui/card';
 import { Text } from './ui/text';
@@ -17,6 +18,7 @@ export function LineCard({
   name = 'entry',
   title,
   subtitle,
+  badge,
   problem,
   value,
   open,
@@ -29,6 +31,7 @@ export function LineCard({
   name?: string;
   title: string;
   subtitle?: string;
+  badge?: { label: string; tone?: BadgeTone };
   /** What is wrong with the line; shown even when it is closed. */
   problem?: string;
   /** The figure on the right, e.g. "40 bags". */
@@ -51,6 +54,7 @@ export function LineCard({
             `${name[0].toUpperCase()}${name.slice(1)} ${index + 1}`,
             title,
             value,
+            badge?.label,
             problem ?? subtitle,
           ]
             .filter(Boolean)
@@ -82,6 +86,7 @@ export function LineCard({
                 {problem ?? subtitle}
               </Text>
             )}
+            {badge && <Badge {...badge} style={{ marginTop: 4 }} />}
           </View>
           {!!value && (
             <Text variant="bodyStrong" numeric>

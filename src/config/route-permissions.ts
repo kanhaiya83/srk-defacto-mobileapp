@@ -39,6 +39,7 @@ const RULES: Record<string, Rule> = {
   'operations/grn/[id]': read('grn'),
   'operations/inward-entry/index': read('inward-entry'),
   'operations/inward-entry/billing/[grnId]': read('billing'),
+  'operations/inward-entry/billing/bill': form('billing'),
   'operations/challan-report/index': read('challan-report'),
   'operations/challan-report/[id]': read('challan-report'),
 

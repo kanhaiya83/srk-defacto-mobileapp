@@ -124,3 +124,28 @@ export async function weighIn(api: Api, m: Masters, patch: Record<string, unknow
     ...patch,
   });
 }
+
+/** A GRN of a weighed truck: 60 bags of Bold in Alpha row 1 and 40 in row 2, unless `lines` say otherwise. */
+export async function receive(api: Api, m: Masters, wbi: any, lines?: Record<string, unknown>[]) {
+  const path = '/api/generate-grn-entries';
+  const line = {
+    commodity_id: m.commodity._id,
+    grade_id: m.bold._id,
+    bag_type_id: m.jute50._id,
+    location_id: m.warehouse._id,
+    sample_collected: true,
+    remarks: '',
+  };
+  return api.post<any>(path, {
+    grn_id: await nextNo(api, path, 'grn_id'),
+    wbi_id: wbi.wbi_id,
+    date: new Date().toISOString(),
+    total_bags: wbi.total_bags,
+    entries: (
+      lines ?? [
+        { bags_used: 60, sub_location_id: `Alpha-${RUN}-1` },
+        { bags_used: 40, sub_location_id: `Alpha-${RUN}-2` },
+      ]
+    ).map((patch) => ({ ...line, ...patch })),
+  });
+}

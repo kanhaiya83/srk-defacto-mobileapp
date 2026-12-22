@@ -436,6 +436,7 @@ export function Accordion({
     <Animated.View layout={LinearTransition.duration(180)}>
       <Pressable
         accessibilityRole="button"
+        accessibilityLabel={caption ? `${title}. ${caption}` : title}
         aria-expanded={open}
         onPress={() => {
           if (Platform.OS !== 'web') void Haptics.selectionAsync();

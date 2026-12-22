@@ -398,8 +398,9 @@ export const useDeleteInwardWeighBridgeEntry = () => {
   });
 };
 
-export const useGenerateGrnEntries = (range?: DateRangeQuery | null) =>
+export const useGenerateGrnEntries = (range?: DateRangeQuery | null, enabled = true) =>
   useQuery({
+    enabled,
     queryKey: rangedKey(GENERATE_GRN_ENTRIES, range),
     queryFn: () => request.get<GenerateGrnEntry[]>(rangedUrl('/api/generate-grn-entries', range)).then(res => res.data),
     placeholderData: keepPreviousData,
@@ -488,8 +489,9 @@ export const useDeleteGenerateGrnEntryItem = () => {
   });
 };
 
-export const useBillEntries = () => {
+export const useBillEntries = (enabled = true) => {
   return useQuery({
+    enabled,
     queryKey: [BILL_ENTRIES],
     queryFn: () => request.get<BillEntry[]>('/api/bill-entries').then(res => res.data),
   });
@@ -552,8 +554,9 @@ export const useBillAssignments = (grnId: string) => {
   });
 };
 
-export const useAllBillAssignments = () => {
+export const useAllBillAssignments = (enabled = true) => {
   return useQuery({
+    enabled,
     queryKey: [BILL_ASSIGNMENTS, 'all'],
     queryFn: () => request.get<BillAssignment[]>('/api/bill-assignments').then(res => res.data),
   });
@@ -579,8 +582,9 @@ export const useDeleteBillAssignmentsByGrn = () => {
   });
 };
 
-export const useInwardEntries = (range?: DateRangeQuery | null) =>
+export const useInwardEntries = (range?: DateRangeQuery | null, enabled = true) =>
   useQuery({
+    enabled,
     queryKey: rangedKey(INWARD_ENTRIES, range),
     queryFn: () => request.get<InwardEntry[]>(rangedUrl('/api/inward-entries', range)).then(res => res.data),
     placeholderData: keepPreviousData,
