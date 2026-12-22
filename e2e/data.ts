@@ -172,3 +172,45 @@ export async function stockUp(api: Api, m: Masters, patch: Record<string, unknow
 /** Empty bags to pack lot outputs in. */
 export const emptyBags = (api: Api, config: Id, qty: number) =>
   api.post('/api/bag-stock/manual-entry', { bag_type_config_id: config._id, qty, status: 'EMPTY', remarks: '' });
+
+/** Stock of one company and of the whole group, reserved for a sale order: 60 bags of Bold and 50 of MCQ. */
+export async function reserve(api: Api, m: Masters, lot_ref: string) {
+  const stock = await stockUp(api, m, { lot_ref });
+  const own = await api.get<any[]>('/api/stock-ledger');
+  const [bold, moved] = [1, 2].map((line) => own.find((entry) => entry.entry_no === `IS-${stock.stock_no}-${line}`));
+  await api.post('/api/transfer-challans', {
+    no_weighbridge: true,
+    to_company_group_id: m.group._id,
+    to_location_id: m.godown._id,
+    to_sub_location_id: `Beta-${RUN}-1`,
+    rows: [{ from_stock_ledger_id: moved._id, bags: 50, weight: 2500, date: new Date().toISOString() }],
+  });
+  const mcq = (await api.get<any[]>('/api/stock-ledger')).find(
+    (entry) => entry.source_type === 'TRANSFER' && entry.lot_ref === lot_ref
+  );
+  const item = (grade: Id, bags: number, rate: number) => ({
+    commodity_id: m.commodity._id,
+    grade_id: grade._id,
+    bags,
+    total_weight: bags * 50,
+    rate,
+  });
+  const order = await api.post<any>('/api/sale-orders', {
+    date: new Date().toISOString(),
+    vendor_id: m.buyer._id,
+    orders: [item(m.bold, 60, 320), item(m.mcq, 50, 290)],
+  });
+  const take = (entry: any, bags: number) => ({
+    stock_ledger_id: entry._id,
+    bags_allocated: bags,
+    allocated_weight: bags * 50,
+    date: new Date().toISOString(),
+  });
+  const preOutward = await api.post<any>('/api/pre-outwards', {
+    date: new Date().toISOString(),
+    company_group_id: m.group._id,
+    sale_order_id: order._id,
+    allocations: [take(bold, 60), take(mcq, 50)],
+  });
+  return { order, preOutward, bold, mcq };
+}

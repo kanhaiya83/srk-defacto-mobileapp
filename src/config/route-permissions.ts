@@ -74,6 +74,7 @@ const RULES: Record<string, Rule> = {
   'operations/outward/index': read('outward'),
   'operations/outward/form': form('outward'),
   'operations/outward/[id]': read('outward'),
+  'operations/outward/bill': form('outward-bill'),
   'operations/outward-challan-report/index': read('outward-challan-report'),
   'operations/outward-challan-report/[id]': read('outward-challan-report'),
 };

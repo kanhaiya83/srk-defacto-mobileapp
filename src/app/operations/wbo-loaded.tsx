@@ -1,5 +1,5 @@
-import { WboScreen } from '@/features/operations/wbo-screen';
+import { WboList } from '@/features/outward/wbo-list';
 
 export default function WboLoadedScreen() {
-  return <WboScreen mode="loaded" />;
+  return <WboList stage="loaded" />;
 }

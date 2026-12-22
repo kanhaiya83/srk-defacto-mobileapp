@@ -1,145 +1,148 @@
-import { useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { useRouter } from 'expo-router';
+import { useMemo } from 'react';
 
-import { useOutwardBillEntries, useOutwards, type OutwardEntry } from '@/api/operations-api';
+import {
+  useOutwardBillEntries,
+  useOutwards,
+  useOutwardWeighBridgeEntries,
+  type OutwardBillEntry,
+  type OutwardEntry,
+} from '@/api/operations-api';
 import { getErrorMessage } from '@/api/request';
 import { ListBody } from '@/components/list-screen';
 import { RecordCard } from '@/components/record-card';
-import { Button } from '@/components/ui/button';
-import { Card, SectionHeader } from '@/components/ui/card';
-import { DetailRow } from '@/components/ui/misc';
-import { Select } from '@/components/ui/select';
 import { Header, Screen } from '@/components/ui/screen';
-import { Sheet } from '@/components/ui/sheet';
 import { useMasterLookups } from '@/features/operations/lookups';
-import { formatCurrency, formatDate, formatNumber, formatWeight, refId, refLabel } from '@/lib/format';
-import { useTheme } from '@/theme';
+import { trucksByOutward } from '@/features/outward/outward';
+import { billSums } from '@/features/outward/outward-bill';
+import { commodityNames } from '@/features/outward/sale-order';
+import { entryDateFields, useDateRangeFilter } from '@/hooks/use-date-range-filter';
+import { useFieldFilters } from '@/hooks/use-field-filters';
+import { usePermissions } from '@/hooks/use-permissions';
+import { formatCurrency, formatDate, formatNumber, refId, refLabel } from '@/lib/format';
 
-/**
- * Outward challan report — what left the yard, with the bills raised against it.
- */
-export default function OutwardChallanReportScreen() {
-  const theme = useTheme();
+const buyerOf = (outward: OutwardEntry) => refLabel(outward.vendor_id, 'vendor_name');
+const groupOf = (outward: OutwardEntry) => refLabel(outward.company_group_id, 'group_name');
+
+/** Every outward, to open its challan report. */
+export default function OutwardChallanReportListScreen() {
+  const router = useRouter();
   const lookups = useMasterLookups();
-  const outwards = useOutwards();
-  const bills = useOutwardBillEntries();
+  const { can } = usePermissions();
+  const seesBills = can('outward-bill:read');
+  const dateFilter = useDateRangeFilter({
+    storageKey: 'outward-challan-report',
+    fields: entryDateFields('Outward date'),
+  });
+  const list = useOutwards(dateFilter.query);
+  const trucks = trucksByOutward(useOutwardWeighBridgeEntries(undefined, can('wbo:read')).data);
+  const { data: bills } = useOutwardBillEntries(undefined, seesBills);
 
-  const [vendor, setVendor] = useState('');
-  const [group, setGroup] = useState('');
-  const [selected, setSelected] = useState<OutwardEntry | null>(null);
+  const billed = useMemo(() => {
+    const map = new Map<string, OutwardBillEntry[]>();
+    for (const bill of bills ?? []) {
+      const id = refId(bill.outward_id);
+      map.set(id, [...(map.get(id) ?? []), bill]);
+    }
+    return map;
+  }, [bills]);
+  const billsOf = (outward: OutwardEntry) => billed.get(outward._id) ?? [];
+  const netOf = (outward: OutwardEntry) => billSums(billsOf(outward)).net;
 
-  const rows = useMemo(
-    () =>
-      (outwards.data ?? []).filter((entry) => {
-        if (vendor && refId(entry.vendor_id) !== vendor) return false;
-        if (group && refId(entry.company_group_id) !== group) return false;
-        return true;
-      }),
-    [outwards.data, vendor, group]
+  const { vendorOptions, companyGroupOptions, commodityOptions } = lookups;
+  const fields = useMemo(
+    () => [
+      {
+        key: 'vendor',
+        label: 'Buyer',
+        options: vendorOptions,
+        of: (outward: OutwardEntry) => [refId(outward.vendor_id)],
+      },
+      {
+        key: 'group',
+        label: 'Company group',
+        options: companyGroupOptions,
+        of: (outward: OutwardEntry) => [refId(outward.company_group_id)],
+      },
+      {
+        key: 'commodity',
+        label: 'Commodity',
+        options: commodityOptions,
+        of: (outward: OutwardEntry) => (outward.commodities ?? []).map((commodity) => commodity._id),
+      },
+    ],
+    [vendorOptions, companyGroupOptions, commodityOptions]
   );
-
-  const totals = rows.reduce(
-    (acc, entry) => ({ bags: acc.bags + (entry.total_bags ?? 0), weight: acc.weight + (entry.total_weight ?? 0) }),
-    { bags: 0, weight: 0 }
-  );
-
-  const billsFor = (outwardId: string) => (bills.data ?? []).filter((bill) => bill.outward_id === outwardId);
+  const fieldFilters = useFieldFilters<OutwardEntry>(fields);
 
   return (
     <Screen>
-      <Header title="Outward Challan" subtitle={`${rows.length} dispatches`} />
-
+      <Header title="Outward Challan Reports" subtitle="Bills, cost and weights of each outward" />
       <ListBody<OutwardEntry>
-        items={rows}
-        isLoading={outwards.isLoading}
-        isError={outwards.isError}
-        errorMessage={outwards.error ? getErrorMessage(outwards.error) : undefined}
-        onRefresh={() => void outwards.refetch()}
-        refreshing={outwards.isRefetching}
-        keyExtractor={(item) => item._id}
-        searchFields={(item) => [item.outward_no, lookups.vendorName(refId(item.vendor_id))]}
-        searchPlaceholder="Search outward or customer…"
-        emptyTitle="No dispatches"
-        emptyDescription="Dispatches appear here once stock leaves the yard."
-        header={
-          <View style={{ gap: theme.spacing.md }}>
-            <Card>
-              <SectionHeader title="Totals in view" />
-              <DetailRow label="Bags dispatched" value={formatNumber(totals.bags)} emphasis />
-              <DetailRow label="Weight dispatched" value={formatWeight(totals.weight)} />
-            </Card>
-
-            <View style={{ flexDirection: 'row', gap: theme.spacing.md }}>
-              <Select
-                value={vendor}
-                options={lookups.vendorOptions}
-                onChange={setVendor}
-                title="Customer"
-                placeholder="Any customer"
-                clearable
-                style={{ flex: 1 }}
-              />
-              <Select
-                value={group}
-                options={lookups.companyGroupOptions}
-                onChange={setGroup}
-                title="Company group"
-                placeholder="Any group"
-                clearable
-                style={{ flex: 1 }}
-              />
-            </View>
-          </View>
-        }
-        renderItem={(item) => (
+        items={list.data ?? []}
+        isLoading={list.isLoading}
+        isError={list.isError}
+        errorMessage={list.error ? getErrorMessage(list.error) : undefined}
+        onRefresh={() => void list.refetch()}
+        refreshing={list.isRefetching}
+        keyExtractor={(outward) => outward._id}
+        dateFilter={dateFilter}
+        fieldFilters={fieldFilters}
+        noun="outwards"
+        searchPlaceholder="Search outward, vehicle, bill…"
+        searchFields={(outward) => [
+          `#${outward.outward_no}`,
+          buyerOf(outward),
+          trucks.get(outward._id)?.vehicle_no,
+          commodityNames(outward),
+          ...billsOf(outward).map((bill) => bill.bill_no),
+        ]}
+        sorts={[
+          { key: 'created', label: 'Created', kind: 'date', value: (outward) => outward.createdAt },
+          { key: 'no', label: 'Outward number', kind: 'number', value: (outward) => outward.outward_no },
+          { key: 'date', label: 'Date', kind: 'date', value: (outward) => outward.date },
+          { key: 'buyer', label: 'Buyer', value: buyerOf },
+          { key: 'group', label: 'Company group', value: groupOf },
+          { key: 'vehicle', label: 'Vehicle', value: (outward) => trucks.get(outward._id)?.vehicle_no ?? null },
+          { key: 'commodities', label: 'Commodities', value: commodityNames },
+          { key: 'bags', label: 'Bags', kind: 'number', value: (outward) => outward.total_bags },
+          { key: 'weight', label: 'Weight', kind: 'number', value: (outward) => outward.total_weight },
+          ...(seesBills
+            ? [
+                {
+                  key: 'bills',
+                  label: 'Bills',
+                  kind: 'number' as const,
+                  value: (outward: OutwardEntry) => billsOf(outward).length,
+                },
+                { key: 'net', label: 'Net amount', kind: 'number' as const, value: netOf },
+              ]
+            : []),
+        ]}
+        emptyTitle="No outwards yet"
+        emptyDescription="A report is ready as soon as an outward is created."
+        renderItem={(outward) => (
           <RecordCard
-            title={`Outward ${item.outward_no}`}
-            subtitle={`${lookups.vendorName(refId(item.vendor_id))} · ${formatDate(item.date)}`}
-            icon="receipt-outline"
+            title={`Outward #${outward.outward_no}`}
+            subtitle={[buyerOf(outward), trucks.get(outward._id)?.vehicle_no, formatDate(outward.date)]
+              .filter(Boolean)
+              .join(' · ')}
             fields={[
-              { label: 'Bags', value: formatNumber(item.total_bags), emphasis: true },
-              { label: 'Weight', value: formatWeight(item.total_weight) },
-              { label: 'Bills', value: billsFor(item._id).length },
-              { label: 'Batches', value: item.dispatches?.length ?? 0 },
+              { label: 'Company group', value: groupOf(outward) },
+              { label: 'Commodities', value: commodityNames(outward) },
+              { label: 'Bags', value: formatNumber(outward.total_bags) },
+              { label: 'Weight', value: `${formatNumber(outward.total_weight)} kg` },
+              ...(seesBills
+                ? [
+                    { label: 'Net amount', value: formatCurrency(netOf(outward)), emphasis: true },
+                    { label: 'Bills', value: billsOf(outward).length },
+                  ]
+                : []),
             ]}
-            onPress={() => setSelected(item)}
+            onPress={() => router.push(`/operations/outward-challan-report/${outward._id}`)}
           />
         )}
       />
-
-      <Sheet
-        open={selected !== null}
-        onClose={() => setSelected(null)}
-        title={selected ? `Outward ${selected.outward_no}` : ''}
-        subtitle={selected ? lookups.vendorName(refId(selected.vendor_id)) : undefined}
-      >
-        {selected && (
-          <View style={{ padding: theme.spacing.lg }}>
-            <SectionHeader title="Dispatch" />
-            <DetailRow label="Date" value={formatDate(selected.date)} />
-            <DetailRow label="Company group" value={lookups.companyGroupName(refId(selected.company_group_id))} />
-            <DetailRow label="Total bags" value={formatNumber(selected.total_bags)} emphasis />
-            <DetailRow label="Total weight" value={formatWeight(selected.total_weight)} />
-            <DetailRow
-              label="Commodities"
-              value={(selected.commodities ?? []).map((commodity) => commodity.commodity_name).join(', ')}
-            />
-
-            <View style={{ height: theme.spacing.lg }} />
-            <SectionHeader title="Bills" caption={`${billsFor(selected._id).length} raised`} />
-            {billsFor(selected._id).map((bill) => (
-              <View key={bill._id} style={{ paddingVertical: theme.spacing.sm }}>
-                <DetailRow label={`Bill ${bill.bill_no || bill.bill_number}`} value={formatCurrency(bill.net_amount)} emphasis />
-                <DetailRow label="Party" value={refLabel(bill.party_id, 'vendor_name')} />
-                <DetailRow label="Weight" value={formatWeight(bill.bill_weight)} />
-              </View>
-            ))}
-
-            <View style={{ height: theme.spacing.lg }} />
-            <Button label="Close" variant="outline" fullWidth onPress={() => setSelected(null)} />
-          </View>
-        )}
-      </Sheet>
     </Screen>
   );
 }
