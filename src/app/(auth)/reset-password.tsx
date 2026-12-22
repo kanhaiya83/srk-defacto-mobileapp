@@ -14,7 +14,7 @@ import { toast } from '@/components/ui/toast';
 import { isPasswordValid } from '@/lib/password-policy';
 
 /**
- * Reached from the emailed link via the `mobileapp://reset-password?token=…`
+ * Reached from the emailed link via the `defacto://reset-password?token=…`
  * deep link (see `scheme` in app.json).
  */
 export default function ResetPasswordScreen() {
@@ -54,8 +54,10 @@ export default function ResetPasswordScreen() {
           title="Invalid reset link"
           description="This link is missing its security token. Please request a new password reset."
           actionLabel="Request a new link"
+          actionIcon="mail-outline"
           onAction={() => router.replace('/forgot-password')}
         />
+        <BackToSignIn />
       </Screen>
     );
   }
@@ -65,7 +67,7 @@ export default function ResetPasswordScreen() {
       <Header title="Choose a new password" onBack={() => router.replace('/login')} />
       <Body>
         <Text variant="body" tone="muted">
-          Pick something you have not used here before.
+          Your new password must meet the requirements below.
         </Text>
 
         <Field label="New password">
@@ -74,6 +76,7 @@ export default function ResetPasswordScreen() {
             onChangeText={setPassword}
             placeholder="••••••••"
             autoFocus
+            autoComplete="new-password"
             leftIcon="lock-closed-outline"
             editable={!submitting}
           />
@@ -87,6 +90,7 @@ export default function ResetPasswordScreen() {
             onChangeText={setConfirmPassword}
             placeholder="••••••••"
             error={mismatch}
+            autoComplete="new-password"
             leftIcon="lock-closed-outline"
             returnKeyType="go"
             onSubmitEditing={handleSubmit}
@@ -104,7 +108,21 @@ export default function ResetPasswordScreen() {
           disabled={!canSubmit}
           onPress={handleSubmit}
         />
+        <BackToSignIn />
       </Body>
     </Screen>
+  );
+}
+
+function BackToSignIn() {
+  const router = useRouter();
+  return (
+    <Button
+      label="Back to sign in"
+      icon="arrow-back"
+      variant="ghost"
+      style={{ alignSelf: 'center' }}
+      onPress={() => router.replace('/login')}
+    />
   );
 }

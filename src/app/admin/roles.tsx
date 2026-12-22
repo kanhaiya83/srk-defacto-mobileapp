@@ -2,162 +2,105 @@ import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 
-import {
-  useCreateRole,
-  useDeleteRole,
-  usePermissionCatalogue,
-  useRoles,
-  useUpdateRole,
-} from '@/api/admin-queries';
+import { useCreateRole, useDeleteRole, usePermissionCatalogue, useRoles, useUpdateRole } from '@/api/admin-queries';
+import { getErrorMessage } from '@/api/request';
 import { ActionSheet, Fab, ListBody } from '@/components/list-screen';
 import { RecordCard } from '@/components/record-card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/feedback';
 import { Field, Input } from '@/components/ui/field';
-import { Callout, SwitchRow } from '@/components/ui/misc';
+import { Callout, CheckboxRow } from '@/components/ui/misc';
 import { Header, Screen } from '@/components/ui/screen';
 import { ConfirmSheet, Sheet } from '@/components/ui/sheet';
 import { Text } from '@/components/ui/text';
-import { toast } from '@/components/ui/toast';
+import {
+  ALL_ACTIONS,
+  CATEGORY_LABELS,
+  groupModules,
+  permissionsOf,
+  restrictionPermission,
+  toggleAction,
+  toggleAll,
+} from '@/features/admin/permission-matrix';
 import { useModulePermissions } from '@/hooks/use-permissions';
-import type { Action, Role } from '@/types/auth';
+import type { ModuleCategory, PermissionModule, Role } from '@/types/auth';
 import { useTheme } from '@/theme';
 
-const ACTIONS: Action[] = ['read', 'create', 'update', 'delete'];
+type Editing = Role | 'new' | null;
 
-interface RoleForm {
-  id?: string;
-  name: string;
-  description: string;
-  isActive: boolean;
-  permissions: Set<string>;
-}
+const deleteLock = (role: Role) =>
+  role.isSystem
+    ? 'System roles cannot be deleted'
+    : (role.userCount ?? 0) > 0
+      ? `Still assigned to ${role.userCount} user${role.userCount === 1 ? '' : 's'}`
+      : undefined;
 
-/**
- * Roles and permissions.
- *
- * The matrix is grouped by module category and collapsed by default — with
- * ~40 modules × 4 actions, an always-open grid is unusable on a phone. Each
- * module row can be granted wholesale, which is how permissions are actually
- * assigned in practice.
- */
 export default function RolesScreen() {
-  const theme = useTheme();
   const roles = useRoles();
-  const catalogue = usePermissionCatalogue();
-  const create = useCreateRole();
-  const update = useUpdateRole();
   const remove = useDeleteRole();
   const { canCreate, canUpdate, canDelete } = useModulePermissions('role');
 
-  const [form, setForm] = useState<RoleForm | null>(null);
+  const [editing, setEditing] = useState<Editing>(null);
   const [menuFor, setMenuFor] = useState<Role | null>(null);
   const [deleteFor, setDeleteFor] = useState<Role | null>(null);
-  const [openCategory, setOpenCategory] = useState<string | null>('master');
 
-  const grouped = useMemo(() => {
-    const byCategory = new Map<string, typeof catalogue.data>();
-    for (const module of catalogue.data ?? []) {
-      const list = byCategory.get(module.category) ?? [];
-      byCategory.set(module.category, [...(list ?? []), module]);
-    }
-    return [...byCategory.entries()];
-  }, [catalogue.data]);
-
-  const openCreate = () =>
-    setForm({ name: '', description: '', isActive: true, permissions: new Set() });
-
-  const openEdit = (role: Role) =>
-    setForm({
-      id: role._id,
-      name: role.name,
-      description: role.description ?? '',
-      isActive: role.isActive,
-      permissions: new Set(role.permissions),
-    });
-
-  const toggle = (permission: string) =>
-    setForm((current) => {
-      if (!current) return current;
-      const next = new Set(current.permissions);
-      if (next.has(permission)) next.delete(permission);
-      else next.add(permission);
-      return { ...current, permissions: next };
-    });
-
-  const toggleModule = (moduleKey: string, actions: Action[], grantAll: boolean) =>
-    setForm((current) => {
-      if (!current) return current;
-      const next = new Set(current.permissions);
-      actions.forEach((action) => {
-        const permission = `${moduleKey}:${action}`;
-        if (grantAll) next.add(permission);
-        else next.delete(permission);
-      });
-      return { ...current, permissions: next };
-    });
-
-  const submit = async () => {
-    if (!form) return;
-    if (!form.name.trim()) return toast.error('Role name is required');
-    if (form.permissions.size === 0) return toast.error('Grant at least one permission');
-
-    const payload = {
-      name: form.name.trim(),
-      description: form.description || undefined,
-      permissions: [...form.permissions],
-      isActive: form.isActive,
-    };
-
+  const doDelete = async () => {
+    if (!deleteFor) return;
     try {
-      if (form.id) await update.mutateAsync({ id: form.id, payload });
-      else await create.mutateAsync(payload);
-      setForm(null);
+      await remove.mutateAsync(deleteFor._id);
+      setDeleteFor(null);
     } catch {
-      // Surfaced by the mutation's onError.
+      // Handled by the mutation's onError.
     }
   };
 
   return (
     <Screen>
-      <Header title="Roles" subtitle={`${roles.data?.length ?? 0} roles`} />
+      <Header title="Roles & Permissions" subtitle={roles.data ? `${roles.data.length} roles` : undefined} />
 
       <ListBody<Role>
         items={roles.data ?? []}
         isLoading={roles.isLoading}
         isError={roles.isError}
+        errorMessage={roles.error ? getErrorMessage(roles.error) : undefined}
         onRefresh={() => void roles.refetch()}
         refreshing={roles.isRefetching}
         keyExtractor={(item) => item._id}
         searchFields={(item) => [item.name, item.description]}
         searchPlaceholder="Search roles…"
+        sorts={[
+          { key: 'name', label: 'Name', value: (item) => item.name },
+          { key: 'users', label: 'Users', value: (item) => item.userCount ?? 0 },
+        ]}
         emptyTitle="No roles yet"
         emptyDescription="A role bundles the permissions a group of people needs."
         emptyActionLabel={canCreate ? 'Add role' : undefined}
-        onEmptyAction={canCreate ? openCreate : undefined}
+        onEmptyAction={canCreate ? () => setEditing('new') : undefined}
         renderItem={(item) => (
           <RecordCard
             title={item.name}
-            subtitle={item.description || `${item.permissions.length} permissions`}
-            icon="shield-checkmark-outline"
+            subtitle={item.description || undefined}
+            icon={item.isSystem ? 'lock-closed-outline' : 'shield-checkmark-outline'}
             badge={
               item.isSystem
                 ? { label: 'System', tone: 'info' }
                 : item.isActive
-                  ? { label: 'Active', tone: 'success' }
+                  ? undefined
                   : { label: 'Inactive', tone: 'neutral' }
             }
             fields={[
-              { label: 'Permissions', value: item.permissions.length, emphasis: true },
+              { label: 'Permissions', value: item.isSystem ? 'All' : item.permissions.length },
               { label: 'Users', value: item.userCount ?? 0 },
             ]}
-            onPress={canUpdate ? () => openEdit(item) : undefined}
-            onMenu={() => setMenuFor(item)}
+            // System roles still open, so what they grant can be seen.
+            onPress={() => setEditing(item)}
+            onMenu={canUpdate || canDelete ? () => setMenuFor(item) : undefined}
           />
         )}
       />
 
-      {canCreate && <Fab label="Add role" onPress={openCreate} />}
+      {canCreate && <Fab label="Add role" onPress={() => setEditing('new')} />}
 
       <ActionSheet
         open={menuFor !== null}
@@ -165,176 +108,327 @@ export default function RolesScreen() {
         title={menuFor?.name}
         actions={[
           {
-            label: 'Edit permissions',
+            label: 'Edit',
             icon: 'create-outline',
-            disabled: !canUpdate,
-            onPress: () => menuFor && openEdit(menuFor),
+            disabled: !canUpdate || Boolean(menuFor?.isSystem),
+            disabledReason: menuFor?.isSystem ? 'System roles always have full access' : undefined,
+            onPress: () => menuFor && setEditing(menuFor),
           },
           {
             label: 'Delete',
             icon: 'trash-outline',
             tone: 'danger',
-            disabled: !canDelete || Boolean(menuFor?.isSystem),
-            disabledReason: menuFor?.isSystem ? 'System roles cannot be deleted' : undefined,
+            disabled: !canDelete || Boolean(menuFor && deleteLock(menuFor)),
+            disabledReason: menuFor ? deleteLock(menuFor) : undefined,
             onPress: () => menuFor && setDeleteFor(menuFor),
           },
         ]}
       />
 
-      <Sheet
-        open={form !== null}
-        onClose={() => setForm(null)}
-        title={form?.id ? 'Edit role' : 'New role'}
-        subtitle={form ? `${form.permissions.size} permissions granted` : undefined}
-        footer={
-          <>
-            <Button label="Cancel" variant="outline" style={{ flex: 1 }} onPress={() => setForm(null)} />
-            <Button
-              label={form?.id ? 'Save role' : 'Create role'}
-              style={{ flex: 2 }}
-              loading={create.isPending || update.isPending}
-              onPress={submit}
-            />
-          </>
-        }
-      >
-        {form && (
-          <ScrollView contentContainerStyle={{ padding: theme.spacing.lg, gap: theme.spacing.lg }}>
-            {form.id && (
-              <Callout
-                tone="warning"
-                title="Changing a role signs its users out"
-                description="Affected users must sign in again so the new permissions take effect."
-              />
-            )}
-
-            <Field label="Role name" required>
-              <Input value={form.name} onChangeText={(name) => setForm({ ...form, name })} autoCapitalize="words" />
-            </Field>
-
-            <Field label="Description">
-              <Input
-                value={form.description}
-                onChangeText={(description) => setForm({ ...form, description })}
-                placeholder="Who is this role for?"
-              />
-            </Field>
-
-            <SwitchRow
-              label="Active"
-              description="Users of an inactive role cannot sign in"
-              value={form.isActive}
-              onValueChange={(isActive) => setForm({ ...form, isActive })}
-            />
-
-            <Text variant="label" tone="muted">
-              PERMISSIONS
-            </Text>
-
-            {grouped.map(([category, modules]) => {
-              const isOpen = openCategory === category;
-              const granted = (modules ?? []).reduce(
-                (sum, module) =>
-                  sum + module.actions.filter((action) => form.permissions.has(`${module.key}:${action}`)).length,
-                0
-              );
-
-              return (
-                <View key={category} style={{ gap: theme.spacing.sm }}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityState={{ expanded: isOpen }}
-                    onPress={() => setOpenCategory(isOpen ? null : category)}
-                    style={({ pressed }) => ({
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: theme.spacing.md,
-                      padding: theme.spacing.md,
-                      borderRadius: theme.radius.md,
-                      backgroundColor: pressed ? theme.colors.surfaceActive : theme.colors.surfaceAlt,
-                    })}
-                  >
-                    <Text variant="bodyStrong" style={{ flex: 1, textTransform: 'capitalize' }}>
-                      {category}
-                    </Text>
-                    {granted > 0 && <Badge label={`${granted}`} tone="primary" />}
-                    <Ionicons name={isOpen ? 'chevron-up' : 'chevron-down'} size={17} color={theme.colors.faintText} />
-                  </Pressable>
-
-                  {isOpen &&
-                    (modules ?? []).map((module) => {
-                      const all = module.actions.every((action) => form.permissions.has(`${module.key}:${action}`));
-                      return (
-                        <View key={module.key} style={{ gap: theme.spacing.sm, paddingLeft: theme.spacing.sm }}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm }}>
-                            <Text variant="label" style={{ flex: 1 }}>
-                              {module.label}
-                            </Text>
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel={`${all ? 'Revoke' : 'Grant'} all on ${module.label}`}
-                              onPress={() => toggleModule(module.key, module.actions, !all)}
-                              hitSlop={6}
-                            >
-                              <Text variant="caption" tone="primary">
-                                {all ? 'Clear' : 'All'}
-                              </Text>
-                            </Pressable>
-                          </View>
-
-                          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.xs }}>
-                            {ACTIONS.filter((action) => module.actions.includes(action)).map((action) => {
-                              const permission = `${module.key}:${action}`;
-                              const active = form.permissions.has(permission);
-                              return (
-                                <Pressable
-                                  key={permission}
-                                  accessibilityRole="checkbox"
-                                  accessibilityState={{ checked: active }}
-                                  accessibilityLabel={`${action} on ${module.label}`}
-                                  onPress={() => toggle(permission)}
-                                  style={{
-                                    paddingHorizontal: theme.spacing.md,
-                                    paddingVertical: 6,
-                                    borderRadius: theme.radius.pill,
-                                    borderWidth: 1,
-                                    borderColor: active ? theme.colors.primary : theme.colors.border,
-                                    backgroundColor: active ? theme.colors.primarySoft : 'transparent',
-                                  }}
-                                >
-                                  <Text variant="caption" tone={active ? 'primary' : 'muted'}>
-                                    {action}
-                                  </Text>
-                                </Pressable>
-                              );
-                            })}
-                          </View>
-                        </View>
-                      );
-                    })}
-                </View>
-              );
-            })}
-          </ScrollView>
-        )}
-      </Sheet>
+      {editing && (
+        <RoleSheet
+          role={editing === 'new' ? null : editing}
+          readOnly={editing === 'new' ? !canCreate : !canUpdate || editing.isSystem}
+          onClose={() => setEditing(null)}
+        />
+      )}
 
       <ConfirmSheet
         open={deleteFor !== null}
         onClose={() => setDeleteFor(null)}
-        onConfirm={async () => {
-          if (!deleteFor) return;
-          await remove.mutateAsync(deleteFor._id);
-          setDeleteFor(null);
-        }}
+        onConfirm={doDelete}
         loading={remove.isPending}
-        title="Delete this role?"
-        description={
-          deleteFor
-            ? `${deleteFor.name} will be removed. Users still assigned to it will lose access.`
-            : undefined
-        }
+        title={`Delete the role “${deleteFor?.name}”?`}
+        description="This cannot be undone."
       />
     </Screen>
+  );
+}
+
+/**
+ * The role editor. Built entirely from the server's module catalogue, so a
+ * module added there appears here with no change to the app.
+ *
+ * The grid is one category at a time: with some 40 modules, an always-open one
+ * is unusable on a phone.
+ */
+function RoleSheet({ role, readOnly, onClose }: { role: Role | null; readOnly: boolean; onClose: () => void }) {
+  const theme = useTheme();
+  const catalogue = usePermissionCatalogue();
+  const create = useCreateRole();
+  const update = useUpdateRole();
+
+  const [name, setName] = useState(role?.name ?? '');
+  const [description, setDescription] = useState(role?.description ?? '');
+  const [permissions, setPermissions] = useState<string[]>(role?.permissions ?? []);
+  const [openCategory, setOpenCategory] = useState<ModuleCategory | null>('master');
+
+  const { categories, restrictions } = useMemo(() => groupModules(catalogue.data ?? []), [catalogue.data]);
+  const selected = useMemo(
+    () => new Set(role?.isSystem ? permissionsOf(categories.flatMap((group) => group.modules)) : permissions),
+    [permissions, role?.isSystem, categories]
+  );
+
+  const saving = create.isPending || update.isPending;
+
+  const submit = async () => {
+    const payload = { name: name.trim(), description, permissions };
+    try {
+      if (role) await update.mutateAsync({ id: role._id, payload });
+      else await create.mutateAsync(payload);
+      onClose();
+    } catch {
+      // Surfaced by the mutation's onError.
+    }
+  };
+
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title={!role ? 'Create role' : readOnly ? role.name : 'Edit role'}
+      subtitle={role?.isSystem ? 'All permissions' : `${permissions.length} permissions granted`}
+      footer={
+        readOnly ? (
+          <Button label="Close" variant="outline" style={{ flex: 1 }} onPress={onClose} />
+        ) : (
+          <>
+            <Button label="Cancel" variant="outline" style={{ flex: 1 }} disabled={saving} onPress={onClose} />
+            <Button
+              label={role ? 'Save changes' : 'Create role'}
+              style={{ flex: 2 }}
+              loading={saving}
+              disabled={!name.trim()}
+              onPress={submit}
+            />
+          </>
+        )
+      }
+    >
+      <ScrollView
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={{ padding: theme.spacing.lg, gap: theme.spacing.lg }}
+      >
+        {role?.isSystem ? (
+          <Callout
+            tone="warning"
+            title="This is a system role"
+            description="It always has full access and cannot be modified."
+          />
+        ) : (
+          !readOnly && (
+            <Callout
+              title="Choose exactly what this role may do"
+              description="Changes take effect the next time an affected user signs in."
+            />
+          )
+        )}
+
+        <Field label="Role name" required>
+          <Input
+            value={name}
+            onChangeText={setName}
+            placeholder="e.g. Warehouse Supervisor"
+            autoCapitalize="words"
+            readOnly={readOnly}
+          />
+        </Field>
+        <Field label="Description">
+          <Input
+            value={description}
+            onChangeText={setDescription}
+            placeholder="What is this role for?"
+            readOnly={readOnly}
+          />
+        </Field>
+
+        <Text variant="heading" accessibilityRole="header">
+          Permissions
+        </Text>
+        {catalogue.isLoading && <Skeleton height={48} radius={theme.radius.md} />}
+        {catalogue.isError && (
+          <Callout
+            tone="danger"
+            title="Could not load the permission list"
+            description={getErrorMessage(catalogue.error)}
+          />
+        )}
+
+        {categories.map(({ category, modules }) => {
+          const all = permissionsOf(modules);
+          const granted = all.filter((permission) => selected.has(permission)).length;
+          const isOpen = openCategory === category;
+          return (
+            <View key={category} style={{ gap: theme.spacing.sm }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm }}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${CATEGORY_LABELS[category]} ${granted} of ${all.length}`}
+                  aria-expanded={isOpen}
+                  onPress={() => setOpenCategory(isOpen ? null : category)}
+                  style={({ pressed }) => ({
+                    flex: 1,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: theme.spacing.md,
+                    minHeight: 48,
+                    paddingHorizontal: theme.spacing.md,
+                    borderRadius: theme.radius.md,
+                    backgroundColor: pressed ? theme.colors.surfaceActive : theme.colors.surfaceAlt,
+                  })}
+                >
+                  <Text variant="bodyStrong" style={{ flex: 1 }}>
+                    {CATEGORY_LABELS[category]}
+                  </Text>
+                  <Badge
+                    label={`${granted} of ${all.length}`}
+                    tone={granted > 0 ? 'primary' : 'neutral'}
+                    style={{ alignSelf: 'center' }}
+                  />
+                  <Ionicons name={isOpen ? 'chevron-up' : 'chevron-down'} size={17} color={theme.colors.faintText} />
+                </Pressable>
+              </View>
+
+              {isOpen && (
+                <>
+                  {!readOnly && (
+                    <Button
+                      label={granted === all.length ? 'Clear all' : 'Select all'}
+                      accessibilityLabel={`${granted === all.length ? 'Clear' : 'Select'} all ${CATEGORY_LABELS[category]}`}
+                      size="sm"
+                      variant="ghost"
+                      style={{ alignSelf: 'flex-end' }}
+                      onPress={() => setPermissions(toggleAll(permissions, modules))}
+                    />
+                  )}
+                  {modules.map((module) => (
+                    <ModuleRow
+                      key={module.key}
+                      module={module}
+                      selected={selected}
+                      readOnly={readOnly}
+                      permissions={permissions}
+                      onChange={setPermissions}
+                    />
+                  ))}
+                </>
+              )}
+            </View>
+          );
+        })}
+
+        {/* Restrictions limit a user instead of granting access, so they sit
+            apart, off by default and outside every "select all". */}
+        {restrictions.length > 0 && !role?.isSystem && (
+          <View
+            style={{
+              gap: theme.spacing.sm,
+              padding: theme.spacing.md,
+              borderRadius: theme.radius.md,
+              borderWidth: 1,
+              borderColor: theme.colors.warning,
+            }}
+          >
+            <Text variant="bodyStrong" accessibilityRole="header">
+              {CATEGORY_LABELS.restriction}
+            </Text>
+            <Text variant="caption" tone="muted">
+              Turning one on limits users with this role. Super Admins are never limited.
+            </Text>
+            {restrictions.map((module) => {
+              const permission = restrictionPermission(module);
+              return (
+                <CheckboxRow
+                  key={module.key}
+                  label={module.label}
+                  description={module.description}
+                  checked={permissions.includes(permission)}
+                  disabled={readOnly}
+                  onChange={(on) =>
+                    setPermissions(on ? [...permissions, permission] : permissions.filter((p) => p !== permission))
+                  }
+                />
+              );
+            })}
+          </View>
+        )}
+      </ScrollView>
+    </Sheet>
+  );
+}
+
+function ModuleRow({
+  module,
+  selected,
+  permissions,
+  readOnly,
+  onChange,
+}: {
+  module: PermissionModule;
+  selected: Set<string>;
+  permissions: string[];
+  readOnly: boolean;
+  onChange: (permissions: string[]) => void;
+}) {
+  const theme = useTheme();
+  const hasAll = permissionsOf([module]).every((permission) => selected.has(permission));
+
+  return (
+    <View
+      style={{
+        gap: theme.spacing.xs,
+        paddingLeft: theme.spacing.sm,
+        paddingBottom: theme.spacing.sm,
+        borderBottomWidth: 1,
+        borderBottomColor: theme.colors.border,
+      }}
+    >
+      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+        <Text variant="label" style={{ flex: 1 }}>
+          {module.label}
+        </Text>
+        {!readOnly && module.actions.length > 1 && (
+          <Button
+            label={hasAll ? 'None' : 'All'}
+            accessibilityLabel={`${hasAll ? 'Remove' : 'Grant'} all on ${module.label}`}
+            size="sm"
+            variant="ghost"
+            onPress={() => onChange(toggleAll(permissions, [module]))}
+          />
+        )}
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.sm }}>
+        {ALL_ACTIONS.filter((action) => module.actions.includes(action)).map((action) => {
+          const on = selected.has(`${module.key}:${action}`);
+          return (
+            <Pressable
+              key={action}
+              accessibilityRole="checkbox"
+              aria-checked={on}
+              aria-disabled={readOnly}
+              accessibilityLabel={`${module.label} ${action}`}
+              disabled={readOnly}
+              onPress={() => onChange(toggleAction(permissions, module.key, action))}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 5,
+                minHeight: 40,
+                paddingHorizontal: theme.spacing.md,
+                borderRadius: theme.radius.pill,
+                borderWidth: 1,
+                borderColor: on ? theme.colors.primary : theme.colors.borderStrong,
+                backgroundColor: on ? theme.colors.primarySoft : 'transparent',
+              }}
+            >
+              {on && <Ionicons name="checkmark" size={14} color={theme.colors.primary} />}
+              <Text variant="label" tone={on ? 'primary' : 'muted'} style={{ textTransform: 'capitalize' }}>
+                {action}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
   );
 }

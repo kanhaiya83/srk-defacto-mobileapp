@@ -40,9 +40,12 @@ export default function ForgotPasswordScreen() {
   if (sent) {
     return (
       <Screen edges={['top', 'bottom']}>
-        <Header title="" onBack={() => router.back()} />
+        <Header title="" onBack={() => router.replace('/login')} />
         <Body>
-          <Animated.View entering={FadeIn.duration(300)} style={{ gap: theme.spacing.lg, paddingTop: theme.spacing.xl }}>
+          <Animated.View
+            entering={FadeIn.duration(300)}
+            style={{ gap: theme.spacing.lg, paddingTop: theme.spacing.xl }}
+          >
             <View
               style={{
                 width: 54,
@@ -69,7 +72,7 @@ export default function ForgotPasswordScreen() {
 
   return (
     <Screen edges={['top', 'bottom']}>
-      <Header title="Reset password" onBack={() => router.back()} />
+      <Header title="Reset password" onBack={() => router.replace('/login')} />
       <Body>
         <Text variant="body" tone="muted">
           Enter your email address and we will send you a link to reset your password.
@@ -83,6 +86,7 @@ export default function ForgotPasswordScreen() {
             keyboardType="email-address"
             autoCapitalize="none"
             autoCorrect={false}
+            autoComplete="email"
             autoFocus
             leftIcon="mail-outline"
             returnKeyType="send"
@@ -100,6 +104,13 @@ export default function ForgotPasswordScreen() {
           loading={submitting}
           disabled={email.trim().length === 0}
           onPress={handleSubmit}
+        />
+        <Button
+          label="Back to sign in"
+          icon="arrow-back"
+          variant="ghost"
+          style={{ alignSelf: 'center' }}
+          onPress={() => router.replace('/login')}
         />
       </Body>
     </Screen>

@@ -51,7 +51,7 @@ export default function ChangePasswordScreen() {
   return (
     <Screen edges={['top', 'bottom']}>
       <Header
-        title="Change password"
+        title={forced ? 'Set a new password' : 'Change password'}
         onBack={forced ? null : () => router.back()}
         subtitle={user?.email}
       />
@@ -59,17 +59,18 @@ export default function ChangePasswordScreen() {
         {forced && (
           <Callout
             tone="warning"
-            title="A new password is required"
-            description="Your administrator asked you to set your own password before continuing."
+            title="Your account uses a temporary password"
+            description="Choose a new one to continue."
           />
         )}
 
-        <Field label="Current password">
+        <Field label={forced ? 'Temporary password' : 'Current password'}>
           <PasswordInput
             value={currentPassword}
             onChangeText={setCurrentPassword}
             placeholder="••••••••"
             autoFocus
+            autoComplete="current-password"
             leftIcon="lock-closed-outline"
             editable={!submitting}
           />
@@ -81,6 +82,7 @@ export default function ChangePasswordScreen() {
             onChangeText={setNewPassword}
             placeholder="••••••••"
             error={reused}
+            autoComplete="new-password"
             leftIcon="key-outline"
             editable={!submitting}
           />
@@ -94,6 +96,7 @@ export default function ChangePasswordScreen() {
             onChangeText={setConfirmPassword}
             placeholder="••••••••"
             error={mismatch}
+            autoComplete="new-password"
             leftIcon="key-outline"
             returnKeyType="go"
             onSubmitEditing={handleSubmit}
@@ -111,6 +114,10 @@ export default function ChangePasswordScreen() {
           disabled={!canSubmit}
           onPress={handleSubmit}
         />
+
+        {!forced && (
+          <Button label="Cancel" variant="ghost" fullWidth disabled={submitting} onPress={() => router.back()} />
+        )}
 
         <Text variant="caption" tone="faint" style={{ textAlign: 'center' }}>
           All your other devices will be signed out.

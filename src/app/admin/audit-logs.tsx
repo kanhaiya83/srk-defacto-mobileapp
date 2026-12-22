@@ -1,18 +1,19 @@
+import { keepPreviousData } from '@tanstack/react-query';
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 
 import { useAuditFilters, useAuditLogs } from '@/api/admin-queries';
-import { ListBody } from '@/components/list-screen';
+import { ListBody, Pager } from '@/components/list-screen';
 import { RecordCard } from '@/components/record-card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { SectionHeader } from '@/components/ui/card';
-import { DetailRow } from '@/components/ui/misc';
+import { Callout, DetailRow } from '@/components/ui/misc';
 import { Select } from '@/components/ui/select';
 import { Header, Screen } from '@/components/ui/screen';
 import { Sheet } from '@/components/ui/sheet';
 import { Text } from '@/components/ui/text';
-import { formatDateTime, formatRelative, humanize } from '@/lib/format';
+import { formatDateTime, humanize } from '@/lib/format';
 import type { AuditLogEntry } from '@/types/auth';
 import { useTheme } from '@/theme';
 
@@ -26,17 +27,25 @@ import { useTheme } from '@/theme';
  */
 export default function AuditLogsScreen() {
   const theme = useTheme();
+  const [page, setPage] = useState(1);
   const [module, setModule] = useState('');
   const [action, setAction] = useState('');
   const [selected, setSelected] = useState<AuditLogEntry | null>(null);
 
   const filters = useAuditFilters();
-  const logs = useAuditLogs({ limit: 100, module: module || undefined, action: action || undefined });
+  const logs = useAuditLogs(
+    { page, limit: 50, module: module || undefined, action: action || undefined },
+    { placeholderData: keepPreviousData }
+  );
 
   const entries = logs.data?.data ?? [];
 
   const toneFor = (entry: AuditLogEntry) =>
-    entry.status === 'failure' ? ('danger' as const) : entry.action.toLowerCase().includes('delete') ? ('warning' as const) : ('success' as const);
+    entry.status === 'failure' || entry.action.includes('FAILED') || entry.action === 'ACCESS_DENIED'
+      ? ('danger' as const)
+      : entry.action === 'DELETE'
+        ? ('warning' as const)
+        : ('success' as const);
 
   return (
     <Screen>
@@ -50,42 +59,54 @@ export default function AuditLogsScreen() {
         refreshing={logs.isRefetching}
         keyExtractor={(item) => item._id}
         sortable={false}
-        searchFields={(item) => [item.username, item.action, item.module, item.message, item.recordId]}
-        searchPlaceholder="Search user, action, module…"
-        emptyTitle="Nothing logged yet"
-        emptyDescription="Changes made in the system will be recorded here."
+        emptyTitle={module || action ? 'No audit entries match these filters' : 'Nothing logged yet'}
+        emptyDescription="Changes made in the system are recorded here."
+        footer={<Pager meta={logs.data?.meta} noun="entries" onChange={setPage} />}
         header={
-          <View style={{ flexDirection: 'row', gap: theme.spacing.md }}>
-            <Select
-              value={module}
-              options={(filters.data?.modules ?? []).map((entry) => ({
-                value: entry.key,
-                label: entry.label,
-                description: entry.category,
-              }))}
-              onChange={setModule}
-              title="Module"
-              placeholder="Any module"
-              clearable
-              style={{ flex: 1 }}
+          <View style={{ gap: theme.spacing.md }}>
+            <Callout
+              title="Audit entries are immutable"
+              description="They cannot be edited or deleted by any user, including administrators."
+              icon="shield-checkmark-outline"
             />
-            <Select
-              value={action}
-              options={(filters.data?.actions ?? []).map((entry) => ({ value: entry, label: humanize(entry) }))}
-              onChange={setAction}
-              title="Action"
-              placeholder="Any action"
-              clearable
-              style={{ flex: 1 }}
-            />
+            <View style={{ flexDirection: 'row', gap: theme.spacing.md }}>
+              <Select
+                value={module}
+                options={(filters.data?.modules ?? [])
+                  .map((entry) => ({ value: entry.key, label: entry.label }))
+                  .sort((a, b) => a.label.localeCompare(b.label))}
+                onChange={(next) => {
+                  setModule(next);
+                  setPage(1);
+                }}
+                title="Module"
+                placeholder="All modules"
+                clearable
+                style={{ flex: 1 }}
+              />
+              <Select
+                value={action}
+                options={(filters.data?.actions ?? [])
+                  .map((entry) => ({ value: entry, label: humanize(entry) }))
+                  .sort((a, b) => a.label.localeCompare(b.label))}
+                onChange={(next) => {
+                  setAction(next);
+                  setPage(1);
+                }}
+                title="Action"
+                placeholder="All actions"
+                clearable
+                style={{ flex: 1 }}
+              />
+            </View>
           </View>
         }
         renderItem={(item) => (
           <RecordCard
             title={`${humanize(item.action)} · ${humanize(item.module)}`}
-            subtitle={`${item.username} · ${formatRelative(item.createdAt)}`}
+            subtitle={`${item.user?.name ?? item.username} · ${formatDateTime(item.createdAt)}`}
             icon={item.status === 'failure' ? 'alert-circle-outline' : 'time-outline'}
-            badge={{ label: item.status, tone: toneFor(item) }}
+            badge={{ label: item.status === 'failure' ? 'Failed' : 'OK', tone: toneFor(item) }}
             accent={item.status === 'failure' ? 'danger' : undefined}
             onPress={() => setSelected(item)}
           />
@@ -111,6 +132,7 @@ export default function AuditLogsScreen() {
             <DetailRow label="Request" value={selected.method ? `${selected.method} ${selected.path ?? ''}` : null} />
             <DetailRow label="IP address" value={selected.ipAddress} />
             <DetailRow label="Request ID" value={selected.requestId} />
+            <DetailRow label="User agent" value={selected.userAgent} />
             {!!selected.message && <DetailRow label="Message" value={selected.message} />}
 
             {(selected.previousData || selected.newData) && (
@@ -131,21 +153,14 @@ export default function AuditLogsScreen() {
 }
 
 /** Field-level diff of the two snapshots the server records. */
-function ChangeList({
-  previous,
-  next,
-}: {
-  previous?: Record<string, unknown>;
-  next?: Record<string, unknown>;
-}) {
+function ChangeList({ previous, next }: { previous?: Record<string, unknown>; next?: Record<string, unknown> }) {
   const theme = useTheme();
   const keys = [...new Set([...Object.keys(previous ?? {}), ...Object.keys(next ?? {})])].filter(
-    (key) => !['_id', '__v', 'createdAt', 'updatedAt'].includes(key)
+    (key) => key !== '_id' && key !== '__v'
   );
 
   const render = (value: unknown) => {
     if (value === null || value === undefined || value === '') return '—';
-    if (Array.isArray(value)) return `${value.length} item${value.length === 1 ? '' : 's'}`;
     if (typeof value === 'object') return JSON.stringify(value);
     return String(value);
   };
