@@ -16,6 +16,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from './text';
 import { useTheme } from '@/theme';
 
+/**
+ * Dragging a page puts the keyboard away. Not in a browser: there every scroll
+ * counts, also the one that brings the field just tapped into view.
+ */
+export const DISMISS_KEYBOARD = Platform.OS === 'web' ? 'none' : 'on-drag';
+
 /** App canvas. Every screen's outermost element. */
 export function Screen({
   children,
@@ -136,7 +142,7 @@ export function Body({
     >
       <ScrollView
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode={DISMISS_KEYBOARD}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           {

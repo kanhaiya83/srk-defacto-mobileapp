@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { type ReactNode } from 'react';
-import { Platform, Pressable, View } from 'react-native';
+import { Platform, Pressable, View, type ViewStyle } from 'react-native';
 
 import { IconButton } from './ui/button';
 import { Badge, type BadgeTone } from './ui/badge';
@@ -36,6 +36,7 @@ export function RecordCard({
   icon,
   onPress,
   onMenu,
+  memos,
   footer,
   accent,
 }: {
@@ -48,6 +49,8 @@ export function RecordCard({
   icon?: keyof typeof Ionicons.glyphMap;
   onPress?: () => void;
   onMenu?: () => void;
+  /** Photos, videos and notes kept with the record: how many, and what opens them. */
+  memos?: { count?: number; onPress: () => void };
   footer?: ReactNode;
   /** Left edge stripe — draws the eye to rows needing attention. */
   accent?: BadgeTone;
@@ -93,7 +96,7 @@ export function RecordCard({
           )}
         </View>
         {badge && <Badge label={badge.label} tone={badge.tone} />}
-        {onMenu && <View style={{ width: 28 }} />}
+        {(onMenu || memos) && <View style={{ width: (onMenu ? 28 : 0) + (memos ? (memos.count ? 48 : 34) : 0) }} />}
       </View>
 
       {!!badges?.length && (
@@ -149,6 +152,9 @@ export function RecordCard({
           ) : (
             <View style={body}>{content}</View>
           )}
+          {memos && (
+            <MemosButton title={title} {...memos} style={{ position: 'absolute', top: 6, right: onMenu ? 44 : 4 }} />
+          )}
           {onMenu && (
             <IconButton
               icon="ellipsis-horizontal"
@@ -164,5 +170,48 @@ export function RecordCard({
         </View>
       </View>
     </Card>
+  );
+}
+
+function MemosButton({
+  title,
+  count,
+  onPress,
+  style,
+}: {
+  title: string;
+  count?: number;
+  onPress: () => void;
+  style: ViewStyle;
+}) {
+  const theme = useTheme();
+  const color = count ? theme.colors.primary : theme.colors.mutedText;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Memos of ${title}, ${count || 'none'}`}
+      onPress={onPress}
+      style={({ pressed }) => [
+        {
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'center',
+          gap: 4,
+          height: 44,
+          minWidth: 40,
+          paddingHorizontal: 8,
+          borderRadius: theme.radius.sm,
+          backgroundColor: pressed ? theme.colors.surfaceActive : 'transparent',
+        },
+        style,
+      ]}
+    >
+      <Ionicons name={count ? 'images' : 'images-outline'} size={19} color={color} />
+      {!!count && (
+        <Text variant="label" style={{ color }}>
+          {count}
+        </Text>
+      )}
+    </Pressable>
   );
 }

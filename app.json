@@ -35,7 +35,29 @@
         }
       ],
       "expo-secure-store",
-      "@react-native-community/datetimepicker"
+      "@react-native-community/datetimepicker",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Defacto uses the camera to add photos and videos to weigh-ins, GRNs, lots and dispatches.",
+          "microphonePermission": "Defacto uses the microphone for the sound of videos and for voice notes.",
+          "recordAudioAndroid": true,
+          "barcodeScannerEnabled": false
+        }
+      ],
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Defacto uses the microphone for the sound of videos and for voice notes.",
+          "enableBackgroundPlayback": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Defacto opens your photos so you can add them to weigh-ins, GRNs, lots and dispatches."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

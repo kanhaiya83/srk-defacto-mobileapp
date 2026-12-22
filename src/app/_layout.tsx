@@ -12,6 +12,7 @@ import { AuthProvider } from '@/components/auth/auth-provider';
 import { RouteGuard } from '@/components/auth/route-guard';
 import { ErrorScreen } from '@/components/error-screen';
 import { ToastProvider } from '@/components/ui/toast';
+import { UploadTray } from '@/features/memos/upload-tray';
 import { ThemeProvider } from '@/theme';
 
 SplashScreen.preventAutoHideAsync();
@@ -84,6 +85,7 @@ export default function RootLayout() {
                   <Stack.Screen name="(tabs)" options={{ animation: 'fade' }} />
                   <Stack.Screen name="change-password" options={{ animation: 'slide_from_bottom' }} />
                 </Stack>
+                <UploadTray />
               </AuthProvider>
             </ToastProvider>
           </ThemeProvider>

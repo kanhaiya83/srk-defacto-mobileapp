@@ -358,11 +358,12 @@ export interface BagStockManualEntry {
   updatedAt?: string;
 }
 
-export const useInwardWeighBridgeEntries = (range?: DateRangeQuery | null) =>
+export const useInwardWeighBridgeEntries = (range?: DateRangeQuery | null, enabled = true) =>
   useQuery({
     queryKey: rangedKey(INWARD_WEIGH_BRIDGE_ENTRIES, range),
     queryFn: () => request.get<InwardWeighBridgeEntry[]>(rangedUrl('/api/inward-weigh-bridge-entries', range)).then(res => res.data),
     placeholderData: keepPreviousData,
+    enabled,
   });
 
 export const useInwardWeighBridgeEntry = (id: string) => {
@@ -1192,11 +1193,12 @@ export interface OutwardWeighBridgeEntry {
 
 const OUTWARD_WEIGH_BRIDGE = 'outward-weigh-bridge-entries';
 
-export const useOutwardWeighBridgeEntries = (range?: DateRangeQuery | null) =>
+export const useOutwardWeighBridgeEntries = (range?: DateRangeQuery | null, enabled = true) =>
   useQuery({
     queryKey: rangedKey(OUTWARD_WEIGH_BRIDGE, range),
     queryFn: () => request.get<OutwardWeighBridgeEntry[]>(rangedUrl('/api/outward-weigh-bridge-entries', range)).then(res => res.data),
     placeholderData: keepPreviousData,
+    enabled,
   });
 
 export const useOutwardWeighBridgeEntry = (id: string) =>

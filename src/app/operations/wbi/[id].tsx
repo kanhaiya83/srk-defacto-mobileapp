@@ -10,7 +10,9 @@ import { ErrorState, Loading } from '@/components/ui/feedback';
 import { DetailRow } from '@/components/ui/misc';
 import { Body, Header, Screen } from '@/components/ui/screen';
 import { Text } from '@/components/ui/text';
+import { ScopeMemos } from '@/features/memos/scope-memos';
 import { useMasterLookups } from '@/features/operations/lookups';
+import { canEditWbi, isWeighed, wbiStatus } from '@/features/operations/wbi';
 import { useModulePermissions } from '@/hooks/use-permissions';
 import { formatDate, formatDateTime, formatNumber } from '@/lib/format';
 import { useTheme } from '@/theme';
@@ -41,8 +43,9 @@ export default function WbiDetailScreen() {
     );
   }
 
-  const weighed = entry.empty_weight > 0;
-  const canEdit = canUpdate && (entry.is_mutable || !weighed);
+  const weighed = isWeighed(entry);
+  // Before the empty weight is in, that is what is left to do once a GRN has locked the rest.
+  const editPath = `/operations/wbi/form?mode=${entry.is_mutable ? 'initial' : 'final'}&id=${entry._id}` as const;
 
   return (
     <Screen edges={['top']}>
@@ -50,13 +53,13 @@ export default function WbiDetailScreen() {
         title={`WBI ${entry.wbi_id}`}
         subtitle={entry.vehicle_no || 'No vehicle recorded'}
         right={
-          canEdit ? (
+          canUpdate && canEditWbi(entry) ? (
             <Button
               icon="create-outline"
               variant="outline"
               size="sm"
               accessibilityLabel="Edit entry"
-              onPress={() => router.push(`/operations/wbi/form?mode=initial&id=${entry._id}`)}
+              onPress={() => router.push(editPath)}
             />
           ) : undefined
         }
@@ -64,9 +67,12 @@ export default function WbiDetailScreen() {
 
       <Body>
         <Card>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.sm, marginBottom: theme.spacing.md }}>
-            <Badge label={weighed ? 'Closed' : 'Awaiting empty weight'} tone={weighed ? 'success' : 'warning'} />
-            {!entry.is_mutable && <Badge label="Used in GRN" tone="info" />}
+          <View
+            style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.sm, marginBottom: theme.spacing.md }}
+          >
+            <Badge {...wbiStatus(entry)} />
+            {!entry.is_deletable && <Badge label="Used in a GRN" tone="info" />}
+            {!canEditWbi(entry) && <Badge label="Locked" />}
           </View>
 
           <SectionHeader title="Weights" />
@@ -97,6 +103,11 @@ export default function WbiDetailScreen() {
           <DetailRow label="RC copy no" value={entry.rc_copy_no} />
         </Card>
 
+        <Card>
+          <SectionHeader title="Photos, videos and notes" />
+          <ScopeMemos scopeType="WBI" scopeId={entry._id} title={`WBI ${entry.wbi_id}`} />
+        </Card>
+
         <Text variant="caption" tone="faint" style={{ textAlign: 'center' }}>
           Created {formatDateTime(entry.createdAt)} · Updated {formatDateTime(entry.updatedAt)}
         </Text>
@@ -107,8 +118,7 @@ export default function WbiDetailScreen() {
             icon="speedometer-outline"
             fullWidth
             size="lg"
-            onPress={() => router.push('/operations/wbi-final')}
-            style={{ marginBottom: theme.spacing.lg }}
+            onPress={() => router.push(`/operations/wbi/form?mode=final&id=${entry._id}`)}
           />
         )}
       </Body>

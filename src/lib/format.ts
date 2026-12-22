@@ -56,14 +56,17 @@ export function formatRelative(value?: string | Date | null): string {
   return `${count} ${chosen[0]}${count !== 1 ? 's' : ''} ago`;
 }
 
-/** Indian digit grouping, no currency symbol. */
-export function formatNumber(value?: number | string | null, fractionDigits = 0): string {
+/**
+ * Indian digit grouping, no currency symbol. Up to two decimals are shown when
+ * there are any; `fractionDigits` fixes how many.
+ */
+export function formatNumber(value?: number | string | null, fractionDigits?: number): string {
   if (value === null || value === undefined || value === '') return EM_DASH;
   const num = Number(value);
   if (Number.isNaN(num)) return EM_DASH;
   return num.toLocaleString('en-IN', {
-    minimumFractionDigits: fractionDigits,
-    maximumFractionDigits: fractionDigits,
+    minimumFractionDigits: fractionDigits ?? 0,
+    maximumFractionDigits: fractionDigits ?? 2,
   });
 }
 

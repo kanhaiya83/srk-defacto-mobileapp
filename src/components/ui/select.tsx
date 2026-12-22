@@ -336,8 +336,8 @@ export function MultiSelect({
                       backgroundColor: theme.colors.primarySoft,
                       borderRadius: theme.radius.pill,
                       paddingLeft: 10,
-                      paddingRight: disabled ? 10 : 6,
-                      paddingVertical: 4,
+                      paddingRight: disabled ? 10 : 0,
+                      minHeight: 28,
                     },
                   ]}
                 >
@@ -346,25 +346,20 @@ export function MultiSelect({
                   </Text>
                   {!disabled && (
                     <Pressable
-                      hitSlop={10}
+                      hitSlop={6}
+                      style={styles.chipRemove}
                       accessibilityRole="button"
                       accessibilityLabel={`Remove ${option.label}`}
                       onPress={() => toggle(option.value)}
                     >
-                      <Ionicons name="close-circle" size={14} color={theme.colors.primary} />
+                      <Ionicons name="close-circle" size={16} color={theme.colors.primary} />
                     </Pressable>
                   )}
                 </View>
               ))
             )}
           </View>
-          <Ionicons
-            name="chevron-down"
-            size={17}
-            color={theme.colors.faintText}
-            style={styles.inert}
-            aria-hidden
-          />
+          <Ionicons name="chevron-down" size={17} color={theme.colors.faintText} style={styles.inert} aria-hidden />
         </View>
 
         {onCreate && !disabled && (
@@ -462,5 +457,6 @@ const styles = StyleSheet.create({
   // Lets touches between the children reach the button laid out behind them.
   passThrough: { pointerEvents: 'box-none' },
   inert: { pointerEvents: 'none' },
+  chipRemove: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
 });

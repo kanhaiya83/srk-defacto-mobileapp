@@ -55,6 +55,8 @@ export const useMasterList = <T = MasterRecord>(source: MasterSource, enabled = 
     queryKey: [resource],
     queryFn: () => request.get<T[]>(`/api/${resource}`).then((res) => res.data),
     enabled: enabled && can(`${source}:read`),
+    // Forms list a dozen masters each; asking again on every screen would use up the server's request limit.
+    staleTime: 2 * 60_000,
     select: SORTERS[label] as (rows: T[]) => T[],
   });
 };

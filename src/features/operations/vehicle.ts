@@ -33,8 +33,7 @@ export function isValidVehicleNumber(value: string): boolean {
   );
 }
 
-export const VEHICLE_FORMAT_HINT =
-  'Standard (RJ-14-CA-1234), BH series (22-BH-1234-AA) or a temporary number.';
+export const VEHICLE_FORMAT_HINT = 'Standard (RJ-14-CA-1234), BH series (22-BH-1234-AA) or a temporary number.';
 
 export interface VehicleRecord {
   vehicle_no: string;
@@ -64,6 +63,15 @@ export function dedupeByVehicle(records: VehicleRecord[]): VehicleRecord[] {
     if (!seen.has(key)) seen.set(key, record);
   }
   return [...seen.values()];
+}
+
+export type VehicleField = keyof VehicleRecord;
+
+/** Past vehicles whose value in the field being typed in contains what was typed. */
+export function vehicleSuggestions(records: VehicleRecord[], field: VehicleField, typed: string): VehicleRecord[] {
+  const query = typed.trim().toLowerCase();
+  if (query.length < 2) return [];
+  return records.filter((record) => record[field].toLowerCase().includes(query)).slice(0, 8);
 }
 
 /** Suggestions for the vehicle field, matched on any identifying value. */

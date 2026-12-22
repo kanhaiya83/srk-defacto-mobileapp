@@ -25,6 +25,9 @@ export default defineConfig({
     // Entering animations otherwise leave elements "unstable" for every click.
     contextOptions: { reducedMotion: 'reduce' },
     actionTimeout: 7_000,
+    // A made-up camera and microphone, so photos and voice notes can be tested.
+    permissions: ['camera', 'microphone'],
+    launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] },
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },

@@ -351,7 +351,6 @@ export function MasterCreateSheet({
   onClose: () => void;
   onCreated?: (id: string) => void;
 }) {
-  const theme = useTheme();
   const config = MASTER_CONFIGS[module];
   const form = useMasterForm({
     config,

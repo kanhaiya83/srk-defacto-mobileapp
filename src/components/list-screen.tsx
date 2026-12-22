@@ -9,6 +9,7 @@ import { DateRangeFilter } from './filters/date-range-filter';
 import { SummaryStrip, type SummaryStripProps } from './summary-strip';
 import { Button, IconButton } from './ui/button';
 import { Sheet } from './ui/sheet';
+import { DISMISS_KEYBOARD } from './ui/screen';
 import { Text } from './ui/text';
 import { EmptyState, ErrorState, ListSkeleton } from './ui/feedback';
 import { SearchBar, Segmented } from './ui/misc';
@@ -193,7 +194,7 @@ export function ListBody<Item, FilterValue extends string = string>({
         )}
         ListHeaderComponent={listHeader}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode={DISMISS_KEYBOARD}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{
           padding: theme.spacing.lg,

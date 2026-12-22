@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 
 import type {
+  Agent,
   BagGrade,
   BagType,
   BagTypeConfiguration,
@@ -42,6 +43,7 @@ export function useMasterLookups() {
   const companyGroups = useMasterList<CompanyGroup>('company-group');
   const vendors = useMasterList<Vendor>('vendor');
   const machines = useMasterList<Machine>('machine');
+  const agents = useMasterList<Agent>('agent');
 
   return useMemo(() => {
     const commodityOptions: Option[] = (commodities.data ?? []).map((item) => ({
@@ -128,6 +130,12 @@ export function useMasterLookups() {
       disabled: Boolean(item.locked_in_lot),
     }));
 
+    const agentOptions: Option[] = (agents.data ?? []).map((item) => ({
+      value: item._id,
+      ...flagsOf(item),
+      label: item.agent_name,
+    }));
+
     /** Resolves an id to its display label; falls back to an em dash. */
     const nameFrom = (options: Option[], id?: string | null) =>
       options.find((option) => option.value === id)?.label ?? EM_DASH;
@@ -152,6 +160,7 @@ export function useMasterLookups() {
         sourceLocations: sourceLocations.data ?? [],
         weighBridges: weighBridges.data ?? [],
         machines: machines.data ?? [],
+        agents: agents.data ?? [],
       },
       commodityOptions,
       gradeOptions,
@@ -174,6 +183,7 @@ export function useMasterLookups() {
       companyGroupOptions,
       vendorOptions,
       machineOptions,
+      agentOptions,
       commodityName: (id?: string | null) => nameFrom(commodityOptions, id),
       gradeName: (id?: string | null) => nameFrom(gradeOptions, id),
       bagTypeName: (id?: string | null) => nameFrom(bagTypeOptions, id),
@@ -187,6 +197,7 @@ export function useMasterLookups() {
       companyGroupName: (id?: string | null) => nameFrom(companyGroupOptions, id),
       vendorName: (id?: string | null) => nameFrom(vendorOptions, id),
       machineName: (id?: string | null) => nameFrom(machineOptions, id),
+      agentName: (id?: string | null) => nameFrom(agentOptions, id),
     };
   }, [
     commodities.data,
@@ -206,6 +217,7 @@ export function useMasterLookups() {
     companyGroups.isLoading,
     vendors.data,
     machines.data,
+    agents.data,
   ]);
 }
 

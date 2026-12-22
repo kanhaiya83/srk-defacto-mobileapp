@@ -89,7 +89,8 @@ export const dropdown = (page: Page, label: string) =>
 
 /** Picks an option from a dropdown by its visible text. */
 export async function choose(page: Page, label: string, option: string | RegExp) {
-  await dropdown(page, label).click();
+  // The corner, because the middle can hold the remove button of something already chosen.
+  await dropdown(page, label).click({ position: { x: 4, y: 4 } });
   const sheet = page.getByRole('dialog').last();
   const search = sheet.getByLabel('Search options');
   if (typeof option === 'string' && (await search.count())) await search.fill(option);
@@ -104,6 +105,8 @@ export const toastText = (page: Page, text: string | RegExp) =>
 
 /** WCAG A and AA problems on the page as it stands. */
 export async function expectAccessible(page: Page) {
+  // A sheet only counts as a dialog once it has finished opening.
+  await page.waitForTimeout(350);
   const { violations } = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     // Experimental, and wrong here: it joins the text of neighbouring elements
@@ -124,3 +127,11 @@ export async function expectNoSidewaysScroll(page: Page) {
   );
   expect(overflow).toBeLessThanOrEqual(0);
 }
+
+/** Narrows a list to the rows matching `text`. */
+export const search = (page: Page, text: string) =>
+  page
+    .getByRole('textbox', { name: /^Search/ })
+    .locator('visible=true')
+    .last()
+    .fill(text);
