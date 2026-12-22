@@ -144,6 +144,8 @@ export const Input = forwardRef<TextInput, InputProps>(function Input(
           theme.typography.body,
           {
             flex: 1,
+            // A browser's input is otherwise never narrower than its default size.
+            minWidth: 0,
             color: readOnly ? theme.colors.mutedText : theme.colors.text,
             paddingVertical: multiline ? 0 : 12,
             textAlignVertical: multiline ? 'top' : 'center',

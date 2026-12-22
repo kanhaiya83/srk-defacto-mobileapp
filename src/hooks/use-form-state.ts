@@ -21,6 +21,7 @@ export function useFormState<T extends object>(key: string | null, seed: () => T
     set: (patch: Partial<T> | ((current: T) => Partial<T>)) => write(patch, true),
     /** For what the app fills in by itself, which is nothing to lose. */
     fill: (patch: Partial<T> | ((current: T) => Partial<T>)) => write(patch, false),
+    reset: () => setState({ values: seed(), dirty: false }),
   };
 }
 

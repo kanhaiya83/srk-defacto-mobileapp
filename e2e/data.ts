@@ -149,3 +149,26 @@ export async function receive(api: Api, m: Masters, wbi: any, lines?: Record<str
     ).map((patch) => ({ ...line, ...patch })),
   });
 }
+
+/** Old stock put straight into the inventory: 100 bags of Bold and 50 of MCQ, 50 kg each. */
+export async function stockUp(api: Api, m: Masters, patch: Record<string, unknown> = {}) {
+  return api.post<any>('/api/initial-stocks', {
+    lot_ref: `OLD-${RUN}`,
+    commodity_id: m.commodity._id,
+    company_group_id: m.group._id,
+    company_id: m.company._id,
+    location_id: m.warehouse._id,
+    sub_location_id: `Alpha-${RUN}-1`,
+    source: 'INWARD',
+    lines: [
+      { grade_id: m.bold._id, bag_type_id: m.jute50._id, bags: 100, weight: 5000, amount: 1000000 },
+      { grade_id: m.mcq._id, bag_type_id: m.jute50._id, bags: 50, weight: 2500, amount: 250000 },
+    ],
+    confirm_duplicate_lot_ref: true,
+    ...patch,
+  });
+}
+
+/** Empty bags to pack lot outputs in. */
+export const emptyBags = (api: Api, config: Id, qty: number) =>
+  api.post('/api/bag-stock/manual-entry', { bag_type_config_id: config._id, qty, status: 'EMPTY', remarks: '' });

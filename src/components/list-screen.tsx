@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { FlatList, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -124,22 +124,17 @@ export function ListBody<Item, FilterValue extends string = string>({
   const [localQuery, setLocalQuery] = useState('');
   const query = onQueryChange ? (serverQuery ?? '') : localQuery;
   const setQuery = onQueryChange ?? setLocalQuery;
-  const [sort, setSort] = useState<SortChoice>(NEWEST);
-  const [sortOpen, setSortOpen] = useState(false);
+  const { apply, sortButton, sortSheet } = useListSort(sorts, recencyKey);
 
   const visible = useMemo(() => {
     const found = searchFields ? searchItems(items, query, searchFields) : items;
-    if (!sortable) return [...found];
-    const custom = sorts?.find((option) => option.key === sort.key);
-    if (custom) return sortByValue(found, custom.value, sort.dir);
-    return sortByRecency(found, sort.dir === 'desc' ? 'newest' : 'oldest', recencyKey);
-  }, [items, query, searchFields, sortable, sorts, sort, recencyKey]);
+    return sortable ? apply(found) : [...found];
+  }, [items, query, searchFields, sortable, apply]);
 
   if (isLoading) return <ListSkeleton />;
   if (isError && items.length === 0) return <ErrorState message={errorMessage} onRetry={onRefresh} />;
 
   const totals = visible.length > 0 ? summary?.(visible) : null;
-  const sorted = sort.key !== NEWEST.key || sort.dir !== NEWEST.dir;
 
   const listHeader = (
     <View style={{ gap: theme.spacing.md, paddingBottom: theme.spacing.md }}>
@@ -149,23 +144,7 @@ export function ListBody<Item, FilterValue extends string = string>({
           value={query}
           onChange={setQuery}
           placeholder={searchPlaceholder}
-          right={
-            sortable ? (
-              <IconButton
-                icon="swap-vertical"
-                size={48}
-                tone={sorted ? 'primary' : 'default'}
-                accessibilityLabel={`Sort. ${sortLabel(sort, sorts)}`}
-                onPress={() => setSortOpen(true)}
-                style={{
-                  borderRadius: theme.radius.md,
-                  borderWidth: 1,
-                  borderColor: sorted ? theme.colors.primary : theme.colors.border,
-                  backgroundColor: theme.colors.surface,
-                }}
-              />
-            ) : undefined
-          }
+          right={sortable ? sortButton : undefined}
         />
       )}
       {(dateFilter || fieldFilters || toolbar) && (
@@ -254,9 +233,46 @@ export function ListBody<Item, FilterValue extends string = string>({
           ) : null
         }
       />
-      <SortSheet open={sortOpen} onClose={() => setSortOpen(false)} sort={sort} sorts={sorts} onChange={setSort} />
+      {sortSheet}
     </>
   );
+}
+
+/** The order of a list: newest first to begin with, and a button to choose another. */
+export function useListSort<Item>(sorts?: ListSort<Item>[], recencyKey?: (item: Item) => unknown) {
+  const theme = useTheme();
+  const [sort, setSort] = useState<SortChoice>(NEWEST);
+  const [open, setOpen] = useState(false);
+  const sorted = sort.key !== NEWEST.key || sort.dir !== NEWEST.dir;
+
+  const apply = useCallback(
+    (items: readonly Item[]): Item[] => {
+      const custom = sorts?.find((option) => option.key === sort.key);
+      if (custom) return sortByValue(items, custom.value, sort.dir);
+      return sortByRecency(items, sort.dir === 'desc' ? 'newest' : 'oldest', recencyKey);
+    },
+    [sorts, sort, recencyKey]
+  );
+
+  return {
+    apply,
+    sortButton: (
+      <IconButton
+        icon="swap-vertical"
+        size={48}
+        tone={sorted ? 'primary' : 'default'}
+        accessibilityLabel={`Sort. ${sortLabel(sort, sorts)}`}
+        onPress={() => setOpen(true)}
+        style={{
+          borderRadius: theme.radius.md,
+          borderWidth: 1,
+          borderColor: sorted ? theme.colors.primary : theme.colors.border,
+          backgroundColor: theme.colors.surface,
+        }}
+      />
+    ),
+    sortSheet: <SortSheet open={open} onClose={() => setOpen(false)} sort={sort} sorts={sorts} onChange={setSort} />,
+  };
 }
 
 /** What a list shows when the date filter leaves nothing — which would otherwise read as lost data. */

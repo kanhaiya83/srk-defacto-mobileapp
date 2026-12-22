@@ -694,6 +694,7 @@ export interface PreLotAllocation {
   original_bags?: number;
   inward_rate?: number;
   consumed_by_lots?: number;
+  consumed_weight_by_lots?: number;
   remaining_for_lots?: number;
   remaining_weight_for_lots?: number;
   effective_weight_per_bag?: number;

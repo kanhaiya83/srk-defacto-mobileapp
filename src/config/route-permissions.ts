@@ -45,8 +45,12 @@ const RULES: Record<string, Rule> = {
 
   'operations/prelot/index': read('prelot'),
   'operations/prelot/form': form('prelot'),
-  'operations/lot': read('lot'),
-  'operations/lot-output': read('lot'),
+  'operations/prelot/[id]': read('prelot'),
+  'operations/lot/index': read('lot'),
+  // An existing lot opens for anyone who may see lots; without `lot:update` it is read-only.
+  'operations/lot/form': (params) => [params?.id ? 'lot:read' : 'lot:create'],
+  'operations/lot-output/index': read('lot'),
+  'operations/lot-output/[id]': read('lot'),
   'operations/inventory': read('inventory'),
   'operations/bag-stock': read('bag-stock'),
   'operations/stock-transfer': read('stock-transfer'),
