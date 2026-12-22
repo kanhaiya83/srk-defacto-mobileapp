@@ -648,8 +648,9 @@ export const useStockLedger = (params?: { company_group_id?: string; commodity_i
   });
 };
 
-export const useStockLedgerAll = () => {
+export const useStockLedgerAll = (enabled = true) => {
   return useQuery({
+    enabled,
     queryKey: [STOCK_LEDGER, 'all'],
     queryFn: () => request.get<StockLedgerEntry[]>('/api/stock-ledger').then(res => res.data),
   });
@@ -1576,8 +1577,9 @@ export const useTransferChallan = (id: string) => {
 };
 
 /** Drivers and vehicles from WBI, WBO and earlier challans, newest first. */
-export const useTransferVehicleHistory = () => {
+export const useTransferVehicleHistory = (enabled = true) => {
   return useQuery({
+    enabled,
     queryKey: [TRANSFER_CHALLANS, 'vehicle-history'],
     queryFn: () => request.get<VehicleHistoryEntry[]>('/api/transfer-challans/vehicle-history').then(res => res.data),
   });

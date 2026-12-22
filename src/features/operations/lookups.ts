@@ -64,6 +64,12 @@ export function useMasterLookups() {
       label: item.bag_type_name,
     }));
 
+    const bagGradeOptions: Option[] = (bagGrades.data ?? []).map((item) => ({
+      value: item._id,
+      ...flagsOf(item),
+      label: item.title,
+    }));
+
     /** "PP-A grade-50kg · tare 0.12 kg" — the label operators recognise. */
     const bagConfigOptions: Option[] = (bagTypeConfigs.data ?? []).map((config) => {
       const bagType = (bagTypes.data ?? []).find((type) => type._id === config.bag_type_id);
@@ -170,6 +176,7 @@ export function useMasterLookups() {
           .filter((grade) => grade.commodity_id === commodityId)
           .map((grade) => ({ value: grade._id, label: grade.grade_name, ...flagsOf(grade) })),
       bagTypeOptions,
+      bagGradeOptions,
       bagConfigOptions,
       bagConfigOptionsFor: (bagTypeId?: string | null): Option[] =>
         bagConfigOptions.filter((option) =>

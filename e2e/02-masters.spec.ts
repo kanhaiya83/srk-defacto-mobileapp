@@ -146,6 +146,8 @@ test('company: slug from the name, numbers with a country code; group: one compa
   await toastText(page, 'Company Group added');
   await page.goto('/masters/company-group/new');
   await dropdown(page, 'Companies').click();
+  // A long list only draws the options near the top.
+  await page.getByLabel('Search options').fill(name('Shyam Spices'));
   await expect(page.getByRole('checkbox', { name: new RegExp(name('Shyam Spices')) })).toBeDisabled();
   await expect(page.getByText('Already in another group').first()).toBeVisible();
 });

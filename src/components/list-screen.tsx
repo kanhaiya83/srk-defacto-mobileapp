@@ -105,8 +105,8 @@ export function ListBody<Item, FilterValue extends string = string>({
   onEmptyAction?: () => void;
   /** Rendered above the search bar — summary tiles, callouts. */
   header?: ReactNode;
-  /** Rendered beside the date filter — extra filter buttons, export. */
-  toolbar?: ReactNode;
+  /** Rendered beside the date filter — extra filter buttons, export of the rows on show. */
+  toolbar?: ReactNode | ((visible: Item[]) => ReactNode);
   sortable?: boolean;
   /** Orders offered besides newest and oldest. */
   sorts?: ListSort<Item>[];
@@ -151,7 +151,7 @@ export function ListBody<Item, FilterValue extends string = string>({
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: theme.spacing.sm }}>
           {dateFilter && <DateRangeFilter filter={dateFilter} loading={refreshing && dateFilter.isActive} />}
           {fieldFilters && <FieldFilterButton filter={fieldFilters} found={visible.length} noun={noun} />}
-          {toolbar}
+          {typeof toolbar === 'function' ? toolbar(visible) : toolbar}
         </View>
       )}
       {filters && filterValue !== undefined && onFilterChange && (

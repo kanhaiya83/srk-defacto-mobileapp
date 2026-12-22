@@ -24,6 +24,7 @@ export interface StockSource {
   lotRef?: string;
   /** Where it came from: INWARD, LOT_OUTPUT… */
   source?: string;
+  commodityId?: string;
   gradeId?: string;
   grade: string;
   company?: string;
@@ -85,6 +86,7 @@ export function ledgerSources(
       entryNo: entry.entry_no,
       lotRef: entry.lot_ref,
       source: entry.source_type,
+      commodityId: refId(entry.commodity_id),
       gradeId: refId(entry.grade_id),
       grade: entry.grade_id?.grade_name ?? lookups.gradeName(refId(entry.grade_id)),
       company: entry.company_id?.company_name ?? (entry.company_id ? lookups.companyName(entry.company_id) : undefined),

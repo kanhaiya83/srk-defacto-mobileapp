@@ -1,239 +1,289 @@
-import { useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, View } from 'react-native';
+import { useState } from 'react';
+import { View } from 'react-native';
 
 import {
   useBagStockManualEntries,
   useBagStockSummary,
   useCreateBagStockManualEntry,
+  type BagStockLedgerEntry,
+  type BagStockManualEntry,
 } from '@/api/operations-api';
 import { getErrorMessage } from '@/api/request';
-import { Fab } from '@/components/list-screen';
-import { Badge } from '@/components/ui/badge';
+import { Fab, ListBody } from '@/components/list-screen';
+import { RecordCard } from '@/components/record-card';
 import { Button } from '@/components/ui/button';
-import { Card, SectionHeader } from '@/components/ui/card';
 import { DateField } from '@/components/ui/date-field';
-import { EmptyState, ErrorState, ListSkeleton } from '@/components/ui/feedback';
 import { Field, Input, NumberInput } from '@/components/ui/field';
-import { DetailRow, Segmented, StatTile } from '@/components/ui/misc';
-import { Select } from '@/components/ui/select';
+import { Segmented } from '@/components/ui/misc';
 import { Header, Screen } from '@/components/ui/screen';
-import { Sheet } from '@/components/ui/sheet';
-import { Text } from '@/components/ui/text';
+import { Sheet, SheetBody } from '@/components/ui/sheet';
 import { toast } from '@/components/ui/toast';
-import { useMasterLookups } from '@/features/operations/lookups';
+import { MasterSelect } from '@/features/masters/master-select';
+import { useMasterLookups, type MasterLookups } from '@/features/operations/lookups';
+import { entryDateFields, useDateRangeFilter } from '@/hooks/use-date-range-filter';
+import { useFieldFilters } from '@/hooks/use-field-filters';
 import { useModulePermissions } from '@/hooks/use-permissions';
-import { formatDate, formatNumber, refId, today } from '@/lib/format';
+import { toastApiError } from '@/lib/api-error';
+import { signed } from '@/lib/figures';
+import { formatDate, formatDateTime, formatNumber, refId, today } from '@/lib/format';
 import { useTheme } from '@/theme';
 
-type Tab = 'summary' | 'entries';
+type Row = BagStockLedgerEntry | BagStockManualEntry;
+type Status = 'EMPTY' | 'FILLED';
 
-/**
- * Bag stock — how many bags of each configuration are filled and how many are
- * empty, plus the manual corrections that adjust those counts.
- */
+const STATUS: { value: Status; label: string }[] = [
+  { value: 'EMPTY', label: 'Empty bags' },
+  { value: 'FILLED', label: 'Filled bags' },
+];
+
+const bags = (count: number) => formatNumber(count);
+
+/** How many bags of each kind are filled and how many empty, and the corrections made by hand. */
 export default function BagStockScreen() {
   const theme = useTheme();
   const lookups = useMasterLookups();
-  const summary = useBagStockSummary();
-  const manual = useBagStockManualEntries();
-  const create = useCreateBagStockManualEntry();
   const { canCreate } = useModulePermissions('bag-stock');
+  const [tab, setTab] = useState<'overview' | 'adjustments'>('overview');
+  const [adding, setAdding] = useState(false);
+  const summary = useBagStockSummary();
+  // Only the corrections have a date; the overview is a running balance.
+  const dateFilter = useDateRangeFilter({ storageKey: 'bag-stock-manual', fields: entryDateFields('Entry date') });
+  const manual = useBagStockManualEntries(dateFilter.query);
 
-  const [tab, setTab] = useState<Tab>('summary');
-  const [form, setForm] = useState<{
-    bag_type_config_id: string;
-    qty: number | '';
-    status: 'FILLED' | 'EMPTY';
-    date: string;
-    remarks: string;
-  } | null>(null);
+  const configOf = (row: Row) => row.bag_type_config_id;
+  const nameOf = (row: Row) => lookups.bagConfigName(refId(configOf(row)));
+  const sizes = [...new Set([...(summary.data ?? []), ...(manual.data ?? [])].map((row) => configOf(row)?.bag_size_kg))]
+    .filter(Boolean)
+    .sort((a, b) => a - b);
 
-  const rows = summary.data ?? [];
+  // The same filters for both lists, and kept when changing between them.
+  const filters = useFieldFilters<Row>([
+    {
+      key: 'type',
+      label: 'Bag type',
+      options: lookups.bagTypeOptions,
+      of: (row) => [refId(configOf(row)?.bag_type_id)],
+    },
+    {
+      key: 'grade',
+      label: 'Bag grade',
+      options: lookups.bagGradeOptions,
+      of: (row) => [refId(configOf(row)?.bag_grade_id)],
+    },
+    {
+      key: 'size',
+      label: 'Bag size',
+      options: sizes.map((size) => ({ value: String(size), label: `${size} kg` })),
+      of: (row) => [String(configOf(row)?.bag_size_kg)],
+    },
+    {
+      key: 'status',
+      label: 'Filled or empty',
+      options: STATUS,
+      of: (row) =>
+        'status' in row ? [row.status] : [row.filled_bags > 0 ? 'FILLED' : null, row.empty_bags > 0 ? 'EMPTY' : null],
+    },
+  ]);
 
-  const totals = useMemo(
-    () =>
-      rows.reduce(
-        (acc, row) => ({ filled: acc.filled + (row.filled_bags || 0), empty: acc.empty + (row.empty_bags || 0) }),
-        { filled: 0, empty: 0 }
-      ),
-    [rows]
-  );
-
-  const submit = async () => {
-    if (!form) return;
-    if (!form.bag_type_config_id) return toast.error('Select a bag configuration');
-    if (form.qty === '' || Number(form.qty) === 0) return toast.error('Enter a quantity');
-
-    try {
-      await create.mutateAsync({
-        bag_type_config_id: form.bag_type_config_id,
-        qty: Number(form.qty),
-        status: form.status,
-        date: form.date,
-        remarks: form.remarks || undefined,
-      });
-      toast.success('Adjustment recorded');
-      setForm(null);
-    } catch (error) {
-      toast.error('Could not record the adjustment', { description: getErrorMessage(error) });
-    }
-  };
-
-  if (summary.isLoading) {
-    return (
-      <Screen>
-        <Header title="Bag Stock" />
-        <ListSkeleton rows={4} />
-      </Screen>
-    );
-  }
-
-  if (summary.isError) {
-    return (
-      <Screen>
-        <Header title="Bag Stock" />
-        <ErrorState message={getErrorMessage(summary.error)} onRetry={() => void summary.refetch()} />
-      </Screen>
-    );
-  }
+  const kinds = filters.apply(summary.data ?? []) as BagStockLedgerEntry[];
+  const entries = filters.apply(manual.data ?? []) as BagStockManualEntry[];
 
   return (
     <Screen>
-      <Header title="Bag Stock" subtitle="Filled and empty bags on hand" />
-
-      <ScrollView
-        contentContainerStyle={{ padding: theme.spacing.lg, gap: theme.spacing.lg, paddingBottom: 120 }}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={summary.isRefetching || manual.isRefetching}
-            onRefresh={() => {
-              void summary.refetch();
-              void manual.refetch();
-            }}
-            tintColor={theme.colors.primary}
-          />
-        }
-      >
-        <View style={{ flexDirection: 'row', gap: theme.spacing.md }}>
-          <StatTile label="Filled bags" value={formatNumber(totals.filled)} icon="cube" tone="success" />
-          <StatTile label="Empty bags" value={formatNumber(totals.empty)} icon="cube-outline" tone="neutral" />
-        </View>
-
-        <Segmented<Tab>
+      <Header title="Bag Stock" subtitle="Filled and empty bags" />
+      <View style={{ paddingHorizontal: theme.spacing.lg }}>
+        <Segmented
           value={tab}
           onChange={setTab}
           options={[
-            { value: 'summary', label: 'By configuration', count: rows.length },
-            { value: 'entries', label: 'Adjustments', count: manual.data?.length ?? 0 },
+            { value: 'overview', label: 'Stock' },
+            { value: 'adjustments', label: 'Adjustments' },
           ]}
         />
-
-        {tab === 'summary' && rows.length === 0 && (
-          <EmptyState icon="archive-outline" title="No bag stock yet" description="Bag counts build up as goods are received and dispatched." />
-        )}
-
-        {tab === 'summary' &&
-          rows.map((row) => {
-            const configId = refId(row.bag_type_config_id);
-            return (
-              <Card key={row._id}>
-                <SectionHeader title={lookups.bagConfigName(configId)} />
-                <DetailRow label="Filled" value={formatNumber(row.filled_bags)} emphasis tone="success" />
-                <DetailRow label="Empty" value={formatNumber(row.empty_bags)} />
-                <DetailRow label="Total" value={formatNumber((row.filled_bags || 0) + (row.empty_bags || 0))} />
-              </Card>
-            );
-          })}
-
-        {tab === 'entries' && (manual.data ?? []).length === 0 && (
-          <EmptyState
-            icon="create-outline"
-            title="No manual adjustments"
-            description="Record a correction when a physical count differs from the system."
-          />
-        )}
-
-        {tab === 'entries' &&
-          (manual.data ?? []).map((entry) => (
-            <Card key={entry._id}>
-              <View style={{ flexDirection: 'row', gap: theme.spacing.md, marginBottom: theme.spacing.sm }}>
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text variant="bodyStrong">{lookups.bagConfigName(refId(entry.bag_type_config_id))}</Text>
-                  <Text variant="caption" tone="muted">
-                    {formatDate(entry.date)}
-                  </Text>
-                </View>
-                <Badge label={entry.status} tone={entry.status === 'FILLED' ? 'success' : 'neutral'} />
-              </View>
-              <DetailRow label="Quantity" value={formatNumber(entry.qty)} emphasis />
-              {!!entry.remarks && <DetailRow label="Remarks" value={entry.remarks} />}
-            </Card>
-          ))}
-      </ScrollView>
-
-      {canCreate && (
-        <Fab
-          icon="create-outline"
-          label="Adjust"
-          onPress={() =>
-            setForm({ bag_type_config_id: '', qty: '', status: 'EMPTY', date: today(), remarks: '' })
-          }
+      </View>
+      {tab === 'overview' ? (
+        <ListBody<BagStockLedgerEntry>
+          key="overview"
+          items={kinds}
+          isLoading={summary.isLoading}
+          isError={summary.isError}
+          errorMessage={summary.error ? getErrorMessage(summary.error) : undefined}
+          onRefresh={() => void summary.refetch()}
+          refreshing={summary.isRefetching}
+          keyExtractor={(row) => row._id}
+          searchPlaceholder="Search bags…"
+          searchFields={(row) => [nameOf(row)]}
+          fieldFilters={filters}
+          noun="bags"
+          sorts={[
+            { key: 'name', label: 'Bag', value: nameOf },
+            { key: 'filled', label: 'Filled bags', kind: 'number', value: (row) => row.filled_bags },
+            { key: 'empty', label: 'Empty bags', kind: 'number', value: (row) => row.empty_bags },
+            { key: 'all', label: 'All bags', kind: 'number', value: (row) => row.filled_bags + row.empty_bags },
+          ]}
+          summary={(visible) => {
+            const filled = visible.reduce((sum, row) => sum + (row.filled_bags || 0), 0);
+            const empty = visible.reduce((sum, row) => sum + (row.empty_bags || 0), 0);
+            return {
+              title: 'Bags',
+              more: [
+                { label: 'Filled', value: bags(filled) },
+                { label: 'Empty', value: bags(empty) },
+                { label: 'All', value: bags(filled + empty) },
+              ],
+            };
+          }}
+          emptyTitle="No bags yet"
+          emptyDescription="Bags are counted as goods come in and go out."
+          renderItem={(row) => (
+            <RecordCard
+              title={nameOf(row)}
+              fields={[
+                { label: 'Filled', value: bags(row.filled_bags) },
+                { label: 'Empty', value: bags(row.empty_bags) },
+                { label: 'All bags', value: bags(row.filled_bags + row.empty_bags), emphasis: true },
+              ]}
+            />
+          )}
+        />
+      ) : (
+        <ListBody<BagStockManualEntry>
+          key="adjustments"
+          items={entries}
+          isLoading={manual.isLoading}
+          isError={manual.isError}
+          errorMessage={manual.error ? getErrorMessage(manual.error) : undefined}
+          onRefresh={() => void manual.refetch()}
+          refreshing={manual.isRefetching}
+          keyExtractor={(row) => row._id}
+          dateFilter={dateFilter}
+          fieldFilters={filters}
+          noun="adjustments"
+          searchPlaceholder="Search bags, remarks…"
+          searchFields={(row) => [nameOf(row), row.remarks]}
+          sorts={[
+            { key: 'date', label: 'Date', kind: 'date', value: (row) => row.date },
+            { key: 'name', label: 'Bag', value: nameOf },
+            { key: 'qty', label: 'Bags', kind: 'number', value: (row) => row.qty },
+            { key: 'status', label: 'Filled or empty', value: (row) => row.status },
+            { key: 'updated', label: 'Updated', kind: 'date', value: (row) => row.updatedAt },
+          ]}
+          summary={(visible) => {
+            const sum = (rows: BagStockManualEntry[]) => rows.reduce((total, row) => total + (row.qty || 0), 0);
+            return {
+              title: 'Adjusted',
+              more: [
+                { label: 'Added', value: bags(sum(visible.filter((row) => row.qty > 0))) },
+                { label: 'Taken away', value: bags(-sum(visible.filter((row) => row.qty < 0))) },
+                { label: 'Altogether', value: signed(sum(visible), bags) },
+              ],
+            };
+          }}
+          emptyTitle="No adjustments yet"
+          emptyDescription="Add one when a count of the bags differs from what is here."
+          emptyActionLabel={canCreate ? 'Add adjustment' : undefined}
+          onEmptyAction={() => setAdding(true)}
+          renderItem={(row) => (
+            <RecordCard
+              title={`${signed(row.qty, bags)} · ${nameOf(row)}`}
+              subtitle={formatDate(row.date)}
+              badge={
+                row.status === 'FILLED' ? { label: 'Filled', tone: 'success' } : { label: 'Empty', tone: 'neutral' }
+              }
+              fields={[
+                { label: 'Remarks', value: row.remarks },
+                { label: 'Entered', value: formatDateTime(row.createdAt) },
+              ]}
+            />
+          )}
         />
       )}
-
-      <Sheet
-        open={form !== null}
-        onClose={() => setForm(null)}
-        title="Manual bag adjustment"
-        subtitle="Use a negative quantity to reduce the count"
-        footer={
-          <>
-            <Button label="Cancel" variant="outline" style={{ flex: 1 }} onPress={() => setForm(null)} />
-            <Button label="Record" style={{ flex: 2 }} loading={create.isPending} onPress={submit} />
-          </>
-        }
-      >
-        {form && (
-          <ScrollView contentContainerStyle={{ padding: theme.spacing.lg, gap: theme.spacing.lg }}>
-            <Field label="Bag configuration" required>
-              <Select
-                value={form.bag_type_config_id}
-                options={lookups.bagConfigOptions}
-                onChange={(value) => setForm({ ...form, bag_type_config_id: value })}
-                title="Bag configuration"
-              />
-            </Field>
-
-            <Field label="Status" required>
-              <Segmented<'FILLED' | 'EMPTY'>
-                value={form.status}
-                onChange={(status) => setForm({ ...form, status })}
-                options={[
-                  { value: 'EMPTY', label: 'Empty bags' },
-                  { value: 'FILLED', label: 'Filled bags' },
-                ]}
-              />
-            </Field>
-
-            <Field label="Quantity" required hint="Negative reduces the count">
-              <NumberInput value={form.qty} onChangeValue={(value) => setForm({ ...form, qty: value })} />
-            </Field>
-
-            <Field label="Date" required>
-              <DateField value={form.date} onChange={(value) => setForm({ ...form, date: value })} />
-            </Field>
-
-            <Field label="Remarks">
-              <Input
-                value={form.remarks}
-                onChangeText={(value) => setForm({ ...form, remarks: value })}
-                placeholder="Reason for the adjustment"
-              />
-            </Field>
-          </ScrollView>
-        )}
-      </Sheet>
+      {canCreate && <Fab label="Adjust" icon="create-outline" onPress={() => setAdding(true)} />}
+      {adding && <AdjustmentSheet lookups={lookups} onClose={() => setAdding(false)} />}
     </Screen>
+  );
+}
+
+/** A correction. A phone's number pad has no minus key, so its direction is a choice. */
+function AdjustmentSheet({ lookups, onClose }: { lookups: MasterLookups; onClose: () => void }) {
+  const create = useCreateBagStockManualEntry();
+  const [form, setForm] = useState({
+    bag: '',
+    direction: 'add' as 'add' | 'remove',
+    count: '' as number | '',
+    status: 'EMPTY' as Status,
+    date: today(),
+    remarks: '',
+  });
+  const [checked, setChecked] = useState(false);
+  const set = (patch: Partial<typeof form>) => setForm((current) => ({ ...current, ...patch }));
+  const errors = checked
+    ? {
+        bag: form.bag ? undefined : 'Select the bags',
+        count: form.count ? undefined : 'Enter how many bags',
+      }
+    : {};
+
+  const save = async () => {
+    setChecked(true);
+    if (!form.bag || !form.count) return;
+    try {
+      await create.mutateAsync({
+        bag_type_config_id: form.bag,
+        qty: form.direction === 'add' ? form.count : -form.count,
+        status: form.status,
+        date: form.date,
+        remarks: form.remarks,
+      });
+      toast.success('Bag stock adjusted');
+      onClose();
+    } catch (error) {
+      toastApiError(error, 'Could not save the adjustment');
+    }
+  };
+
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title="Adjust bag stock"
+      footer={
+        <>
+          <Button label="Cancel" variant="outline" style={{ flex: 1 }} onPress={onClose} />
+          <Button label="Save" style={{ flex: 2 }} loading={create.isPending} onPress={() => void save()} />
+        </>
+      }
+    >
+      <SheetBody>
+        <MasterSelect
+          module="bag-type-config"
+          label="Bags"
+          required
+          value={form.bag}
+          options={lookups.bagConfigOptions}
+          onChange={(bag) => set({ bag })}
+          onDefault={(bag) => set({ bag })}
+          error={errors.bag}
+        />
+        <Segmented value={form.status} options={STATUS} onChange={(status) => set({ status })} />
+        <Segmented
+          value={form.direction}
+          options={[
+            { value: 'add', label: 'Add bags' },
+            { value: 'remove', label: 'Take bags away' },
+          ]}
+          onChange={(direction) => set({ direction })}
+        />
+        <Field label="Number of bags" required error={errors.count}>
+          <NumberInput integer value={form.count} onChangeValue={(count) => set({ count })} />
+        </Field>
+        <Field label="Date" required>
+          <DateField value={form.date} onChange={(date) => date && set({ date })} />
+        </Field>
+        <Field label="Remarks">
+          <Input value={form.remarks} onChangeText={(remarks) => set({ remarks })} multiline placeholder="Optional" />
+        </Field>
+      </SheetBody>
+    </Sheet>
   );
 }

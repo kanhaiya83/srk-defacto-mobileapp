@@ -53,10 +53,12 @@ const RULES: Record<string, Rule> = {
   'operations/lot-output/[id]': read('lot'),
   'operations/inventory': read('inventory'),
   'operations/bag-stock': read('bag-stock'),
-  'operations/stock-transfer': read('stock-transfer'),
+  'operations/stock-transfer/index': read('stock-transfer'),
+  'operations/stock-transfer/form': form('stock-transfer'),
   'operations/transfer-challan-report/index': TRANSFER_CHALLAN,
   'operations/transfer-challan-report/[id]': TRANSFER_CHALLAN,
   'operations/initial-stock/index': read('initial-stock'),
+  'operations/initial-stock/[id]': read('initial-stock'),
   'operations/initial-stock/form': form('initial-stock'),
 
   'operations/saleorder/index': read('saleorder'),

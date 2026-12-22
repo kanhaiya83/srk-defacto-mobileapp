@@ -9,6 +9,8 @@ export interface SummaryStripProps extends TableSummaryInput {
   title?: string;
   /** For lists shown in quintal or MT. Averages stay per kg either way. */
   formatWeight?: (kg: number) => string;
+  /** Figures only this list has. */
+  more?: { label: string; value: string | null }[];
 }
 
 const kg = (n: number) => `${fmtSummaryNumber(n)} kg`;
@@ -19,7 +21,7 @@ const bagCount = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 });
  * average rate and amount. The phone's version of the yellow row under the web
  * client's table headings; a figure the rows can't support is left out.
  */
-export function SummaryStrip({ title = 'Total', formatWeight = kg, ...input }: SummaryStripProps) {
+export function SummaryStrip({ title = 'Total', formatWeight = kg, more = [], ...input }: SummaryStripProps) {
   const theme = useTheme();
   const s = summarizeTable(input);
   const bags = typeof input.bags === 'number' && Number.isFinite(input.bags) ? input.bags : null;
@@ -30,6 +32,7 @@ export function SummaryStrip({ title = 'Total', formatWeight = kg, ...input }: S
     { label: 'Avg weight', value: s.avgWeight === null ? null : kg(s.avgWeight) },
     { label: 'Avg rate', value: s.avgRate === null ? null : `₹${fmtSummaryNumber(s.avgRate)}/kg` },
     { label: 'Amount', value: s.totalAmount === null ? null : `₹${fmtSummaryNumber(s.totalAmount)}` },
+    ...more,
   ].filter((figure) => figure.value !== null);
 
   if (figures.length === 0) return null;

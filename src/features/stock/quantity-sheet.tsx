@@ -15,6 +15,8 @@ export interface QuantitySheetProps extends QuantityLimits {
   subtitle?: string;
   /** What the row holds now, when it is being changed rather than added. */
   initial?: { bags: number; weight: number; date: string };
+  /** The day a new row starts with; today when left out. */
+  date?: string;
   /** Leave out the date, where it cannot be changed. */
   noDate?: boolean;
   submitLabel: string;
@@ -31,6 +33,7 @@ export function QuantitySheet({
   title,
   subtitle,
   initial,
+  date = today(),
   noDate,
   submitLabel,
   onSubmit,
@@ -38,7 +41,7 @@ export function QuantitySheet({
   ...limits
 }: QuantitySheetProps) {
   const theme = useTheme();
-  const [quantity, setQuantity] = useState<Quantity>(initial ?? { bags: '', weight: '', date: today() });
+  const [quantity, setQuantity] = useState<Quantity>(initial ?? { bags: '', weight: '', date });
   // Kilos per bag as typed; until then it is the average of the row, or of what is left.
   const [typedPerBag, setTypedPerBag] = useState<number | ''>('');
   const [problem, setProblem] = useState<QuantityProblem | null>(null);

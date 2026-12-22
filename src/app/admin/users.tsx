@@ -1,6 +1,6 @@
 import { keepPreviousData } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { View } from 'react-native';
 
 import {
@@ -24,6 +24,7 @@ import { Header, Screen } from '@/components/ui/screen';
 import { ConfirmSheet, Sheet, SheetBody } from '@/components/ui/sheet';
 import { Text } from '@/components/ui/text';
 import { toast } from '@/components/ui/toast';
+import { useDebounced } from '@/hooks/use-debounced';
 import { useModulePermissions } from '@/hooks/use-permissions';
 import { formatDateTime } from '@/lib/format';
 import { isPasswordValid } from '@/lib/password-policy';
@@ -59,16 +60,6 @@ const NEW_USER: UserForm = {
 };
 
 const roleNameOf = (user: ManagedUser) => (typeof user.role === 'string' ? '—' : user.role.name);
-
-/** Holds a value back until typing pauses, so each key is not its own request. */
-function useDebounced<T>(value: T, delay = 300): T {
-  const [settled, setSettled] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), delay);
-    return () => clearTimeout(timer);
-  }, [value, delay]);
-  return settled;
-}
 
 /**
  * User administration. Everyone starts on a temporary password — generated, or

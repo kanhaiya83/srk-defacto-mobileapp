@@ -10,7 +10,11 @@ import {
   type VehicleField,
   type VehicleRecord,
 } from './vehicle';
-import { useInwardWeighBridgeEntries, useOutwardWeighBridgeEntries } from '@/api/operations-api';
+import {
+  useInwardWeighBridgeEntries,
+  useOutwardWeighBridgeEntries,
+  useTransferVehicleHistory,
+} from '@/api/operations-api';
 import { Field, Input, type InputProps } from '@/components/ui/field';
 import { Text } from '@/components/ui/text';
 import { usePermissions } from '@/hooks/use-permissions';
@@ -29,40 +33,48 @@ const FIELDS: { key: VehicleField; label: string; short: string; input?: InputPr
   { key: 'rc_copy_no', label: 'RC copy no', short: 'RC', input: { autoCapitalize: 'characters' } },
 ];
 
+/** Whose trips count first when a truck has been in more than one place. */
+type History = 'wbi' | 'wbo' | 'transfer';
+
 /**
  * Every vehicle that has crossed either weigh bridge, with the driver of its
  * latest trip: drivers change, so the newest entry is the one worth offering.
  */
-function useVehicleHistory(first: 'wbi' | 'wbo') {
+function useVehicleHistory(first: History) {
   const { can } = usePermissions();
-  const { data: inward } = useInwardWeighBridgeEntries(null, can('wbi:read'));
-  const { data: outward } = useOutwardWeighBridgeEntries(null, can('wbo:read'));
+  const { data: inward } = useInwardWeighBridgeEntries(null, first !== 'transfer' && can('wbi:read'));
+  const { data: outward } = useOutwardWeighBridgeEntries(null, first !== 'transfer' && can('wbo:read'));
+  // The server puts these together for people who may see neither weigh bridge.
+  const { data: transfers } = useTransferVehicleHistory(first === 'transfer');
   return useMemo(() => {
     const newest = (entries: { createdAt?: string }[] = []) =>
       [...entries]
         .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? ''))
         .map((entry) => toVehicleRecord(entry as Partial<VehicleRecord>));
+    if (first === 'transfer') return dedupeByVehicle((transfers ?? []).map(toVehicleRecord));
     const lists = [newest(inward), newest(outward)];
     return dedupeByVehicle((first === 'wbi' ? lists : lists.reverse()).flat());
-  }, [inward, outward, first]);
+  }, [inward, outward, transfers, first]);
 }
 
 /**
- * The vehicle and its driver, as both weigh bridge forms ask for them. Typing
- * in any of the five offers past vehicles that match it, and choosing one
+ * The vehicle and its driver, as the weigh bridge and transfer forms ask for
+ * them. Typing in any of them offers past vehicles that match it, and choosing one
  * fills them all.
  */
 export function VehicleFields({
   values,
   onChange,
   history,
+  fields = FIELDS.map(({ key }) => key),
   error,
   disabled,
 }: {
   values: VehicleRecord;
   onChange: (patch: Partial<VehicleRecord>) => void;
-  /** Whose trips count first when a truck has been at both weigh bridges. */
-  history: 'wbi' | 'wbo';
+  history: History;
+  /** Those to ask for, when not all five. */
+  fields?: VehicleField[];
   /** For the vehicle number, the only one with a rule. */
   error?: string;
   disabled?: boolean;
@@ -80,7 +92,7 @@ export function VehicleFields({
 
   return (
     <View style={{ gap: theme.spacing.lg }}>
-      {FIELDS.map(({ key, label, input }) => (
+      {FIELDS.filter(({ key }) => fields.includes(key)).map(({ key, label, input }) => (
         <View key={key} style={{ gap: theme.spacing.sm }}>
           <Field
             label={label}
@@ -115,7 +127,9 @@ export function VehicleFields({
                 {suggestions.length === 1 ? '1 PAST VEHICLE' : `${suggestions.length} PAST VEHICLES`}
               </Text>
               {suggestions.map((record) => {
-                const rest = FIELDS.filter((field) => field.key !== key && record[field.key])
+                const rest = FIELDS.filter(
+                  (field) => field.key !== key && fields.includes(field.key) && record[field.key]
+                )
                   .map((field) => `${field.short} ${record[field.key]}`)
                   .join(' · ');
                 return (
