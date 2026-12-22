@@ -14,7 +14,7 @@ interface FieldInfo {
   hint?: string;
 }
 
-const FieldContext = createContext<FieldInfo>({});
+export const FieldContext = createContext<FieldInfo>({});
 
 /**
  * What a screen reader should say for the control inside a `Field`. React

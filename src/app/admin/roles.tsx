@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
 import { useCreateRole, useDeleteRole, usePermissionCatalogue, useRoles, useUpdateRole } from '@/api/admin-queries';
 import { getErrorMessage } from '@/api/request';
@@ -12,7 +12,7 @@ import { Skeleton } from '@/components/ui/feedback';
 import { Field, Input } from '@/components/ui/field';
 import { Callout, CheckboxRow } from '@/components/ui/misc';
 import { Header, Screen } from '@/components/ui/screen';
-import { ConfirmSheet, Sheet } from '@/components/ui/sheet';
+import { ConfirmSheet, Sheet, SheetBody } from '@/components/ui/sheet';
 import { Text } from '@/components/ui/text';
 import {
   ALL_ACTIONS,
@@ -71,7 +71,7 @@ export default function RolesScreen() {
         searchPlaceholder="Search roles…"
         sorts={[
           { key: 'name', label: 'Name', value: (item) => item.name },
-          { key: 'users', label: 'Users', value: (item) => item.userCount ?? 0 },
+          { key: 'users', label: 'Users', value: (item) => item.userCount ?? 0, kind: 'number' },
         ]}
         emptyTitle="No roles yet"
         emptyDescription="A role bundles the permissions a group of people needs."
@@ -205,10 +205,7 @@ function RoleSheet({ role, readOnly, onClose }: { role: Role | null; readOnly: b
         )
       }
     >
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ padding: theme.spacing.lg, gap: theme.spacing.lg }}
-      >
+      <SheetBody>
         {role?.isSystem ? (
           <Callout
             tone="warning"
@@ -352,7 +349,7 @@ function RoleSheet({ role, readOnly, onClose }: { role: Role | null; readOnly: b
             })}
           </View>
         )}
-      </ScrollView>
+      </SheetBody>
     </Sheet>
   );
 }

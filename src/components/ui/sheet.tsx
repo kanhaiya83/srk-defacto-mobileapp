@@ -1,6 +1,15 @@
 import { Ionicons } from '@expo/vector-icons';
 import { type ReactNode } from 'react';
-import { KeyboardAvoidingView, Modal, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import Animated, { FadeIn, FadeOut, SlideInDown, SlideOutDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -203,3 +212,18 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'flex-start' },
   footer: { borderTopWidth: StyleSheet.hairlineWidth, flexDirection: 'row' },
 });
+
+/** Scrolling content of a sheet, padded and spaced. */
+export function SheetBody({ children }: { children: ReactNode }) {
+  const theme = useTheme();
+  return (
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={{ padding: theme.spacing.lg, gap: theme.spacing.lg }}
+      // A keyboard can only scroll what it can focus.
+      {...(Platform.OS === 'web' ? { tabIndex: 0 as const } : null)}
+    >
+      {children}
+    </ScrollView>
+  );
+}

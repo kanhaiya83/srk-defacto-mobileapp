@@ -54,6 +54,7 @@ export function Select({
   style,
   clearable = false,
   emptyText = 'Nothing to choose from',
+  compact = false,
 }: {
   value?: string | null;
   options: Option[];
@@ -69,6 +70,8 @@ export function Select({
   clearable?: boolean;
   /** Shown when there are no options at all — say why, where it is known. */
   emptyText?: string;
+  /** Leaves the chosen option's second line off the closed control. */
+  compact?: boolean;
 }) {
   const theme = useTheme();
   const field = useFieldInfo();
@@ -90,7 +93,7 @@ export function Select({
       <View style={[{ flexDirection: 'row', gap: theme.spacing.sm }, style]}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${name}. ${selected ? [selected.label, selected.description].filter(Boolean).join(' ') : placeholder}`}
+          accessibilityLabel={`${name}. ${selected ? [selected.label, !compact && selected.description].filter(Boolean).join(' ') : placeholder}`}
           accessibilityHint={field.message ?? 'Opens a list to choose from'}
           aria-disabled={disabled}
           aria-expanded={open}
@@ -121,7 +124,7 @@ export function Select({
             <Text variant="body" tone={selected ? 'default' : 'faint'} numberOfLines={1}>
               {selected?.label ?? placeholder}
             </Text>
-            {!!selected?.description && (
+            {!!selected?.description && !compact && (
               <Text variant="caption" tone="faint" numberOfLines={1}>
                 {selected.description}
               </Text>
@@ -315,28 +318,30 @@ export function MultiSelect({
               { borderRadius: theme.radius.md, backgroundColor: pressed ? theme.colors.surfaceAlt : 'transparent' },
             ]}
           />
-          <View style={[styles.chips, { flex: 1, gap: theme.spacing.xs, pointerEvents: 'box-none' }]}>
+          <View style={[styles.chips, styles.passThrough, { flex: 1, gap: theme.spacing.xs }]}>
             {selected.length === 0 ? (
-              <Text variant="body" tone="faint" style={{ pointerEvents: 'none' }} aria-hidden>
+              <Text variant="body" tone="faint" style={styles.inert} aria-hidden>
                 {placeholder}
               </Text>
             ) : (
               selected.map((option) => (
                 <View
                   key={option.value}
-                  style={{
-                    pointerEvents: 'box-none',
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 4,
-                    backgroundColor: theme.colors.primarySoft,
-                    borderRadius: theme.radius.pill,
-                    paddingLeft: 10,
-                    paddingRight: disabled ? 10 : 6,
-                    paddingVertical: 4,
-                  }}
+                  style={[
+                    styles.passThrough,
+                    {
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 4,
+                      backgroundColor: theme.colors.primarySoft,
+                      borderRadius: theme.radius.pill,
+                      paddingLeft: 10,
+                      paddingRight: disabled ? 10 : 6,
+                      paddingVertical: 4,
+                    },
+                  ]}
                 >
-                  <Text variant="caption" tone="primary" style={{ pointerEvents: 'none' }} aria-hidden>
+                  <Text variant="caption" tone="primary" style={styles.inert} aria-hidden>
                     {option.label}
                   </Text>
                   {!disabled && (
@@ -357,7 +362,7 @@ export function MultiSelect({
             name="chevron-down"
             size={17}
             color={theme.colors.faintText}
-            style={{ pointerEvents: 'none' }}
+            style={styles.inert}
             aria-hidden
           />
         </View>
@@ -454,5 +459,8 @@ export function MultiSelect({
 const styles = StyleSheet.create({
   trigger: { flexDirection: 'row', alignItems: 'center', minHeight: 48 },
   option: { flexDirection: 'row', alignItems: 'center' },
+  // Lets touches between the children reach the button laid out behind them.
+  passThrough: { pointerEvents: 'box-none' },
+  inert: { pointerEvents: 'none' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
 });

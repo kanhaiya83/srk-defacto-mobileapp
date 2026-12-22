@@ -22,6 +22,8 @@ export interface ListSort<Item> {
   key: string;
   label: string;
   value: (item: Item) => SortValue;
+  /** Words the direction for numbers or dates; text reads A to Z. */
+  kind?: 'number' | 'date';
 }
 
 type SortChoice = { key: string; dir: 'asc' | 'desc' };
@@ -258,10 +260,18 @@ export function DateFilterEmpty({ filter, noun }: { filter: DateRangeFilterState
   );
 }
 
-const sortLabel = (sort: SortChoice, sorts?: { key: string; label: string }[]) => {
+const DIRECTIONS = {
+  text: { asc: 'A to Z', desc: 'Z to A' },
+  number: { asc: 'low to high', desc: 'high to low' },
+  date: { asc: 'oldest first', desc: 'newest first' },
+};
+const directionLabel = (option: { kind?: 'number' | 'date' }, dir: 'asc' | 'desc') =>
+  DIRECTIONS[option.kind ?? 'text'][dir];
+
+const sortLabel = (sort: SortChoice, sorts?: { key: string; label: string; kind?: 'number' | 'date' }[]) => {
   const custom = sorts?.find((option) => option.key === sort.key);
   if (!custom) return sort.dir === 'desc' ? 'Newest first' : 'Oldest first';
-  return `${custom.label}, ${sort.dir === 'asc' ? 'low to high' : 'high to low'}`;
+  return `${custom.label}, ${directionLabel(custom, sort.dir)}`;
 };
 
 function SortSheet({
@@ -274,7 +284,7 @@ function SortSheet({
   open: boolean;
   onClose: () => void;
   sort: SortChoice;
-  sorts?: { key: string; label: string }[];
+  sorts?: { key: string; label: string; kind?: 'number' | 'date' }[];
   onChange: (sort: SortChoice) => void;
 }) {
   const theme = useTheme();
@@ -314,8 +324,8 @@ function SortSheet({
         {row('Newest first', NEWEST)}
         {row('Oldest first', { key: 'recency', dir: 'asc' })}
         {sorts.flatMap((option) => [
-          row(option.label, { key: option.key, dir: 'asc' }, 'low to high'),
-          row(option.label, { key: option.key, dir: 'desc' }, 'high to low'),
+          row(option.label, { key: option.key, dir: 'asc' }, directionLabel(option, 'asc')),
+          row(option.label, { key: option.key, dir: 'desc' }, directionLabel(option, 'desc')),
         ])}
       </ScrollView>
     </Sheet>
@@ -411,6 +421,8 @@ export function ActionSheet({
   actions: {
     label: string;
     icon: keyof typeof Ionicons.glyphMap;
+    /** What it does, when the label alone does not say. */
+    description?: string;
     onPress: () => void;
     tone?: 'default' | 'danger';
     disabled?: boolean;
@@ -428,7 +440,7 @@ export function ActionSheet({
             key={action.label}
             accessibilityRole="button"
             accessibilityLabel={action.label}
-            accessibilityHint={action.disabled ? action.disabledReason : undefined}
+            accessibilityHint={action.disabled ? action.disabledReason : action.description}
             aria-disabled={action.disabled}
             disabled={action.disabled}
             onPress={() => {
@@ -458,9 +470,9 @@ export function ActionSheet({
               <Text variant="body" tone={action.tone === 'danger' ? 'danger' : 'default'}>
                 {action.label}
               </Text>
-              {action.disabled && action.disabledReason && (
+              {!!(action.disabled ? action.disabledReason : action.description) && (
                 <Text variant="caption" tone="faint">
-                  {action.disabledReason}
+                  {action.disabled ? action.disabledReason : action.description}
                 </Text>
               )}
             </View>

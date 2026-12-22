@@ -1,7 +1,7 @@
 import { keepPreviousData } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
 import { useEffect, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 
 import {
   useCreateUser,
@@ -21,7 +21,7 @@ import { Field, Input, PasswordInput } from '@/components/ui/field';
 import { Callout, SwitchRow } from '@/components/ui/misc';
 import { Select } from '@/components/ui/select';
 import { Header, Screen } from '@/components/ui/screen';
-import { ConfirmSheet, Sheet } from '@/components/ui/sheet';
+import { ConfirmSheet, Sheet, SheetBody } from '@/components/ui/sheet';
 import { Text } from '@/components/ui/text';
 import { toast } from '@/components/ui/toast';
 import { useModulePermissions } from '@/hooks/use-permissions';
@@ -337,10 +337,7 @@ function UserFormSheet({
         </>
       }
     >
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ padding: theme.spacing.lg, gap: theme.spacing.lg }}
-      >
+      <SheetBody>
         <Field label="Full name" required>
           <Input value={form.name} onChangeText={(name) => set({ name })} autoCapitalize="words" editable={!saving} />
         </Field>
@@ -411,7 +408,7 @@ function UserFormSheet({
             )}
           </>
         )}
-      </ScrollView>
+      </SheetBody>
     </Sheet>
   );
 }

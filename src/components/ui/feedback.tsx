@@ -132,7 +132,9 @@ export function EmptyState({
           {description}
         </Text>
       )}
-      {actionLabel && onAction && <Button label={actionLabel} icon={actionIcon} onPress={onAction} />}
+      {actionLabel && onAction && (
+        <Button label={actionLabel} icon={actionIcon} onPress={onAction} style={{ alignSelf: 'center' }} />
+      )}
     </View>
   );
 }

@@ -1,56 +1,64 @@
 import { useMemo } from 'react';
 
-import {
-  useBagGrades,
-  useBagTypeConfigurations,
-  useBagTypes,
-  useCommodities,
-  useCompanies,
-  useCompanyGroups,
-  useGrades,
-  useMachines,
-  useSourceLocations,
-  useVendors,
-  useWarehouseLocations,
-  useWeighBridges,
+import type {
+  BagGrade,
+  BagType,
+  BagTypeConfiguration,
+  Commodity,
+  Company,
+  CompanyGroup,
+  Grade,
+  Machine,
+  SourceLocation,
+  Vendor,
+  WarehouseLocation,
+  WeighBridge,
 } from '@/api/masters-api';
 import type { Option } from '@/components/ui/select';
+import { useMasterList } from '@/features/masters/use-resource';
 import { EM_DASH } from '@/lib/format';
+import type { MasterFlags } from '@/lib/master-flags';
+
+const flagsOf = ({ is_pinned, is_default }: MasterFlags): MasterFlags => ({ is_pinned, is_default });
 
 /**
  * Master lookups for the operations screens.
  *
  * Operations forms all reach for the same handful of collections, and every one
  * of them is small and cached by React Query — so they are fetched once here
- * and shared, rather than each screen assembling its own set of hooks.
+ * and shared, rather than each screen assembling its own set of hooks. Options
+ * come pinned first, then by name. A master the role may not read stays empty.
  */
 export function useMasterLookups() {
-  const commodities = useCommodities();
-  const grades = useGrades();
-  const bagTypes = useBagTypes();
-  const bagGrades = useBagGrades();
-  const bagTypeConfigs = useBagTypeConfigurations();
-  const locations = useWarehouseLocations();
-  const sourceLocations = useSourceLocations();
-  const weighBridges = useWeighBridges();
-  const companies = useCompanies();
-  const companyGroups = useCompanyGroups();
-  const vendors = useVendors();
-  const machines = useMachines();
+  const commodities = useMasterList<Commodity>('commodity');
+  const grades = useMasterList<Grade>('grade');
+  const bagTypes = useMasterList<BagType>('bag-type');
+  const bagGrades = useMasterList<BagGrade>('bag-grade');
+  const bagTypeConfigs = useMasterList<BagTypeConfiguration>('bag-type-config');
+  const locations = useMasterList<WarehouseLocation>('warehouse-location');
+  const sourceLocations = useMasterList<SourceLocation>('source-location');
+  const weighBridges = useMasterList<WeighBridge>('weigh-bridge');
+  const companies = useMasterList<Company>('company');
+  const companyGroups = useMasterList<CompanyGroup>('company-group');
+  const vendors = useMasterList<Vendor>('vendor');
+  const machines = useMasterList<Machine>('machine');
 
   return useMemo(() => {
     const commodityOptions: Option[] = (commodities.data ?? []).map((item) => ({
       value: item._id,
+      ...flagsOf(item),
       label: item.commodity_name,
     }));
 
     const gradeOptions: Option[] = (grades.data ?? []).map((item) => ({
       value: item._id,
+      ...flagsOf(item),
       label: item.grade_name,
     }));
 
     const bagTypeOptions: Option[] = (bagTypes.data ?? []).map((item) => ({
       value: item._id,
+      ...flagsOf(item),
       label: item.bag_type_name,
     }));
 
@@ -61,6 +69,7 @@ export function useMasterLookups() {
       const parts = [bagType?.bag_type_name, bagGrade?.title, `${config.bag_size_kg}kg`].filter(Boolean);
       return {
         value: config._id,
+        ...flagsOf(config),
         label: parts.join('-'),
         description: `Tare ${config.bag_weight ?? 0} kg`,
       };
@@ -68,6 +77,7 @@ export function useMasterLookups() {
 
     const locationOptions: Option[] = (locations.data ?? []).map((item) => ({
       value: item._id,
+      ...flagsOf(item),
       label: item.location_name,
       description: `${item.sub_locations?.length ?? 0} sub-locations`,
     }));
@@ -79,34 +89,40 @@ export function useMasterLookups() {
 
     const sourceLocationOptions: Option[] = (sourceLocations.data ?? []).map((item) => ({
       value: item._id,
+      ...flagsOf(item),
       label: item.source_location_name,
     }));
 
     const weighBridgeOptions: Option[] = (weighBridges.data ?? []).map((item) => ({
       value: item._id,
+      ...flagsOf(item),
       label: item.name,
     }));
 
     const companyOptions: Option[] = (companies.data ?? []).map((item) => ({
       value: item._id,
+      ...flagsOf(item),
       label: item.company_name,
       description: item.gst_no || undefined,
     }));
 
     const companyGroupOptions: Option[] = (companyGroups.data ?? []).map((item) => ({
       value: item._id,
+      ...flagsOf(item),
       label: item.group_name,
       description: `${item.company_ids?.length ?? 0} companies`,
     }));
 
     const vendorOptions: Option[] = (vendors.data ?? []).map((item) => ({
       value: item._id,
+      ...flagsOf(item),
       label: item.vendor_name,
       description: (item.category ?? []).join(' · ') || undefined,
     }));
 
     const machineOptions: Option[] = (machines.data ?? []).map((item) => ({
       value: item._id,
+      ...flagsOf(item),
       label: item.machine_name,
       description: item.locked_in_lot ? `Locked in lot ${item.locked_in_lot.lot_no}` : undefined,
       disabled: Boolean(item.locked_in_lot),
@@ -133,6 +149,9 @@ export function useMasterLookups() {
         companies: companies.data ?? [],
         companyGroups: companyGroups.data ?? [],
         vendors: vendors.data ?? [],
+        sourceLocations: sourceLocations.data ?? [],
+        weighBridges: weighBridges.data ?? [],
+        machines: machines.data ?? [],
       },
       commodityOptions,
       gradeOptions,
@@ -140,7 +159,7 @@ export function useMasterLookups() {
       gradeOptionsFor: (commodityId?: string | null): Option[] =>
         (grades.data ?? [])
           .filter((grade) => grade.commodity_id === commodityId)
-          .map((grade) => ({ value: grade._id, label: grade.grade_name })),
+          .map((grade) => ({ value: grade._id, label: grade.grade_name, ...flagsOf(grade) })),
       bagTypeOptions,
       bagConfigOptions,
       bagConfigOptionsFor: (bagTypeId?: string | null): Option[] =>
