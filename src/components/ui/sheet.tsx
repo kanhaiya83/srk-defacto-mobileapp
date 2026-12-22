@@ -5,6 +5,7 @@ import {
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -14,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button, IconButton } from './button';
 import { Text } from './text';
+import { ToastViewport } from './toast';
 import { useTheme } from '@/theme';
 
 /**
@@ -23,105 +25,117 @@ import { useTheme } from '@/theme';
  * it can be dismissed by tapping the dimmed area above it, and it never covers
  * the whole screen so the user keeps their place in the list behind it.
  */
-export function Sheet({
-  open,
-  onClose,
-  title,
-  subtitle,
-  children,
-  footer,
-  /** Fraction of screen height the body may grow to before it scrolls. */
-  maxHeightRatio = 0.88,
-}: {
-  open: boolean;
+export function Sheet({ open, ...panel }: SheetPanelProps & { open: boolean }) {
+  return (
+    <Modal visible={open} transparent animationType="none" onRequestClose={panel.onClose} statusBarTranslucent>
+      {open && <SheetPanel {...panel} />}
+    </Modal>
+  );
+}
+
+interface SheetPanelProps {
   onClose: () => void;
   title?: string;
   subtitle?: string;
   children: ReactNode;
   footer?: ReactNode;
+  /** Fraction of screen height the body may grow to before it scrolls. */
   maxHeightRatio?: number;
-}) {
+}
+
+/**
+ * The sheet itself, without its window. For a flow whose steps share one modal:
+ * iOS cannot open a second modal while the first is still closing.
+ */
+export function SheetPanel({ onClose, title, subtitle, children, footer, maxHeightRatio = 0.88 }: SheetPanelProps) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
 
   return (
-    <Modal visible={open} transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
-      <View style={styles.root}>
-        <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(150)} style={StyleSheet.absoluteFill}>
-          <Pressable
-            accessibilityLabel="Close"
-            accessibilityRole="button"
-            onPress={onClose}
-            style={[StyleSheet.absoluteFill, { backgroundColor: theme.colors.overlay }]}
-          />
-        </Animated.View>
+    <View style={styles.root}>
+      <Animated.View entering={FadeIn.duration(180)} exiting={FadeOut.duration(150)} style={StyleSheet.absoluteFill}>
+        <Pressable
+          // The close button in the header does this for screen readers.
+          accessible={false}
+          aria-hidden
+          tabIndex={-1}
+          onPress={onClose}
+          style={[StyleSheet.absoluteFill, { backgroundColor: theme.colors.overlay }]}
+        />
+      </Animated.View>
 
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.keyboardWrap}
-          pointerEvents="box-none"
+      <KeyboardAvoidingView
+        // The modal is a window of its own, so Android's resize never reaches it.
+        behavior={Platform.OS === 'web' ? undefined : 'padding'}
+        style={styles.keyboardWrap}
+        pointerEvents="box-none"
+      >
+        <Animated.View
+          accessibilityViewIsModal
+          role="dialog"
+          aria-label={title}
+          entering={SlideInDown.duration(200)}
+          exiting={SlideOutDown.duration(180)}
+          style={[
+            theme.shadow(3),
+            {
+              backgroundColor: theme.colors.surface,
+              borderTopLeftRadius: theme.radius.xl,
+              borderTopRightRadius: theme.radius.xl,
+              maxHeight: height * maxHeightRatio,
+              paddingBottom: insets.bottom || theme.spacing.lg,
+              borderTopWidth: theme.dark ? StyleSheet.hairlineWidth : 0,
+              borderColor: theme.colors.border,
+            },
+          ]}
         >
-          <Animated.View
-            entering={SlideInDown.duration(200)}
-            exiting={SlideOutDown.duration(180)}
-            style={[
-              theme.shadow(3),
-              {
-                backgroundColor: theme.colors.surface,
-                borderTopLeftRadius: theme.radius.xl,
-                borderTopRightRadius: theme.radius.xl,
-                maxHeight: height * maxHeightRatio,
-                paddingBottom: insets.bottom || theme.spacing.lg,
-                borderTopWidth: theme.dark ? StyleSheet.hairlineWidth : 0,
-                borderColor: theme.colors.border,
-              },
-            ]}
-          >
-            <View style={styles.grabberWrap}>
-              <View style={[styles.grabber, { backgroundColor: theme.colors.borderStrong }]} />
+          <View style={styles.grabberWrap}>
+            <View style={[styles.grabber, { backgroundColor: theme.colors.borderStrong }]} />
+          </View>
+
+          {!!title && (
+            <View
+              style={[
+                styles.header,
+                { paddingHorizontal: theme.spacing.lg, paddingBottom: theme.spacing.md, gap: theme.spacing.md },
+              ]}
+            >
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text variant="title" accessibilityRole="header">
+                  {title}
+                </Text>
+                {!!subtitle && (
+                  <Text variant="caption" tone="muted">
+                    {subtitle}
+                  </Text>
+                )}
+              </View>
+              <IconButton icon="close" accessibilityLabel="Close" onPress={onClose} />
             </View>
+          )}
 
-            {!!title && (
-              <View
-                style={[
-                  styles.header,
-                  { paddingHorizontal: theme.spacing.lg, paddingBottom: theme.spacing.md, gap: theme.spacing.md },
-                ]}
-              >
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text variant="title">{title}</Text>
-                  {!!subtitle && (
-                    <Text variant="caption" tone="muted">
-                      {subtitle}
-                    </Text>
-                  )}
-                </View>
-                <IconButton icon="close" accessibilityLabel="Close" onPress={onClose} />
-              </View>
-            )}
+          {children}
 
-            {children}
-
-            {!!footer && (
-              <View
-                style={[
-                  styles.footer,
-                  {
-                    borderTopColor: theme.colors.border,
-                    paddingHorizontal: theme.spacing.lg,
-                    paddingTop: theme.spacing.md,
-                    gap: theme.spacing.md,
-                  },
-                ]}
-              >
-                {footer}
-              </View>
-            )}
-          </Animated.View>
-        </KeyboardAvoidingView>
-      </View>
-    </Modal>
+          {!!footer && (
+            <View
+              style={[
+                styles.footer,
+                {
+                  borderTopColor: theme.colors.border,
+                  paddingHorizontal: theme.spacing.lg,
+                  paddingTop: theme.spacing.md,
+                  gap: theme.spacing.md,
+                },
+              ]}
+            >
+              {footer}
+            </View>
+          )}
+        </Animated.View>
+      </KeyboardAvoidingView>
+      <ToastViewport />
+    </View>
   );
 }
 
@@ -135,6 +149,7 @@ export function ConfirmSheet({
   confirmLabel = 'Delete',
   loading = false,
   tone = 'danger',
+  icon,
 }: {
   open: boolean;
   onClose: () => void;
@@ -144,6 +159,7 @@ export function ConfirmSheet({
   confirmLabel?: string;
   loading?: boolean;
   tone?: 'danger' | 'primary';
+  icon?: keyof typeof Ionicons.glyphMap;
 }) {
   const theme = useTheme();
 
@@ -162,12 +178,12 @@ export function ConfirmSheet({
             }}
           >
             <Ionicons
-              name={tone === 'danger' ? 'trash-outline' : 'help-circle-outline'}
+              name={icon ?? (tone === 'danger' ? 'trash-outline' : 'help-circle-outline')}
               size={24}
               color={tone === 'danger' ? theme.colors.danger : theme.colors.primary}
             />
           </View>
-          <Text variant="title" style={{ textAlign: 'center' }}>
+          <Text variant="title" accessibilityRole="header" style={{ textAlign: 'center' }}>
             {title}
           </Text>
           {!!description && (
@@ -199,3 +215,18 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'flex-start' },
   footer: { borderTopWidth: StyleSheet.hairlineWidth, flexDirection: 'row' },
 });
+
+/** Scrolling content of a sheet, padded and spaced. */
+export function SheetBody({ children }: { children: ReactNode }) {
+  const theme = useTheme();
+  return (
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={{ padding: theme.spacing.lg, gap: theme.spacing.lg }}
+      // A keyboard can only scroll what it can focus.
+      {...(Platform.OS === 'web' ? { tabIndex: 0 as const } : null)}
+    >
+      {children}
+    </ScrollView>
+  );
+}

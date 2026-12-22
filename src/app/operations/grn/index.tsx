@@ -1,5 +1,5 @@
 import { useRouter } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useState } from 'react';
 
 import {
   useDeleteGenerateGrnEntry,
@@ -13,49 +13,53 @@ import { RecordCard } from '@/components/record-card';
 import { Header, Screen } from '@/components/ui/screen';
 import { ConfirmSheet } from '@/components/ui/sheet';
 import { toast } from '@/components/ui/toast';
-import { useModulePermissions } from '@/hooks/use-permissions';
+import { useListMemos } from '@/features/memos/scope-memos';
+import { gradesOfGrn } from '@/features/memos/scopes';
+import { bagsShort, bagsUsedIn, GRN_LOCKED } from '@/features/operations/grn';
+import { useGrnDocument } from '@/features/operations/grn-print';
+import { useMasterLookups } from '@/features/operations/lookups';
+import { usePrint } from '@/features/print/print-buttons';
+import { entryDateFields, useDateRangeFilter } from '@/hooks/use-date-range-filter';
+import { useModulePermissions, usePermissions } from '@/hooks/use-permissions';
+import { toastApiError } from '@/lib/api-error';
 import { formatDate, formatNumber } from '@/lib/format';
+import { wbiOfGrn } from '@/lib/grn-wbi';
 
 type Filter = 'all' | 'short' | 'complete';
 
-export const bagsUsedIn = (grn: GenerateGrnEntry) =>
-  grn.entries?.reduce((sum, entry) => sum + (entry.bags_used || 0), 0) ?? 0;
-
 /**
- * GRN list.
- *
- * The number that matters here is "bags still unaccounted for" — a GRN that
- * does not add up to its weigh-in is the thing someone has to go and fix, so it
- * is filterable and flagged on the row.
+ * GRN list. A GRN that does not add up to its weigh-in is the one someone has
+ * to go and fix, so those can be filtered and are marked on the row.
  */
 export default function GrnListScreen() {
   const router = useRouter();
-  const list = useGenerateGrnEntries();
-  const { data: wbis } = useInwardWeighBridgeEntries();
-  const remove = useDeleteGenerateGrnEntry();
+  const { can } = usePermissions();
   const { canCreate, canUpdate, canDelete } = useModulePermissions('grn');
+  const lookups = useMasterLookups();
+  const dateFilter = useDateRangeFilter({ storageKey: 'grn', fields: entryDateFields('GRN date') });
+  const list = useGenerateGrnEntries(dateFilter.query);
+  const { data: wbis } = useInwardWeighBridgeEntries(null, can('wbi:read'));
+  const remove = useDeleteGenerateGrnEntry();
+  const documentOf = useGrnDocument(lookups, wbis);
+  const { run } = usePrint();
 
   const [filter, setFilter] = useState<Filter>('all');
   const [menuFor, setMenuFor] = useState<GenerateGrnEntry | null>(null);
   const [deleteFor, setDeleteFor] = useState<GenerateGrnEntry | null>(null);
 
   const entries = list.data ?? [];
+  const { memosOf, memoSheet } = useListMemos(
+    'GRN',
+    entries.map((grn) => grn._id)
+  );
+  const short = entries.filter((grn) => bagsShort(grn) > 0).length;
+  const items = filter === 'all' ? entries : entries.filter((grn) => bagsShort(grn) > 0 === (filter === 'short'));
 
-  const counts = useMemo(() => {
-    const short = entries.filter((grn) => bagsUsedIn(grn) < (grn.total_bags || 0)).length;
-    return { short, complete: entries.length - short };
-  }, [entries]);
-
-  const filtered = useMemo(() => {
-    if (filter === 'all') return entries;
-    const isShort = (grn: GenerateGrnEntry) => bagsUsedIn(grn) < (grn.total_bags || 0);
-    return entries.filter((grn) => (filter === 'short' ? isShort(grn) : !isShort(grn)));
-  }, [entries, filter]);
-
-  const search = useCallback((item: GenerateGrnEntry) => [item.grn_id, item.wbi_id], []);
-
-  const vehicleFor = (grn: GenerateGrnEntry) =>
-    (wbis ?? []).find((wbi) => wbi.wbi_id === grn.wbi_id)?.vehicle_no ?? '';
+  const vehicleOf = (grn: GenerateGrnEntry) => wbiOfGrn(wbis, grn)?.vehicle_no;
+  const gradesOf = (grn: GenerateGrnEntry) =>
+    [...new Set((grn.entries ?? []).map((line) => lookups.gradeName(line.grade_id)))].join(', ');
+  const open = (id: string) => router.push(`/operations/grn/${id}`);
+  const add = canCreate ? () => router.push('/operations/grn/form') : undefined;
 
   const handleDelete = async () => {
     if (!deleteFor) return;
@@ -64,88 +68,108 @@ export default function GrnListScreen() {
       toast.success(`GRN ${deleteFor.grn_id} deleted`);
       setDeleteFor(null);
     } catch (error) {
-      toast.error('Could not delete the GRN', { description: getErrorMessage(error) });
+      toastApiError(error, 'Could not delete the GRN');
     }
   };
 
   return (
     <Screen>
-      <Header title="GRN Entries" subtitle="Goods receipt notes raised against weigh-ins" />
+      <Header title="GRN Entries" subtitle="Goods received against weigh-ins" />
 
       <ListBody<GenerateGrnEntry, Filter>
-        items={filtered}
+        items={items}
         isLoading={list.isLoading}
         isError={list.isError}
         errorMessage={list.error ? getErrorMessage(list.error) : undefined}
         onRefresh={() => void list.refetch()}
         refreshing={list.isRefetching}
         keyExtractor={(item) => item._id}
-        searchFields={search}
-        searchPlaceholder="Search GRN or WBI…"
+        dateFilter={dateFilter}
+        noun="GRN entries"
+        searchFields={(item) => [
+          item.grn_id,
+          item.wbi_id,
+          vehicleOf(item),
+          formatDate(item.date),
+          gradesOf(item),
+          ...(item.entries ?? []).map((line) => lookups.commodityName(line.commodity_id)),
+        ]}
+        searchPlaceholder="Search GRN, WBI, vehicle, grade…"
         filters={[
           { value: 'all', label: 'All', count: entries.length },
-          { value: 'short', label: 'Bags short', count: counts.short },
-          { value: 'complete', label: 'Complete', count: counts.complete },
+          { value: 'short', label: 'Bags short', count: short },
+          { value: 'complete', label: 'Complete', count: entries.length - short },
         ]}
         filterValue={filter}
         onFilterChange={setFilter}
+        sorts={[
+          { key: 'grn_id', label: 'GRN ID', kind: 'number', value: (item) => Number(item.grn_id) || item.grn_id },
+          { key: 'wbi_id', label: 'WBI ID', kind: 'number', value: (item) => Number(item.wbi_id) || item.wbi_id },
+          { key: 'date', label: 'Date', kind: 'date', value: (item) => item.date },
+          { key: 'total_bags', label: 'Total bags', kind: 'number', value: (item) => item.total_bags },
+          { key: 'used', label: 'Bags used', kind: 'number', value: bagsUsedIn },
+          { key: 'short', label: 'Bags short', kind: 'number', value: bagsShort },
+          { key: 'entries', label: 'Number of entries', kind: 'number', value: (item) => item.entries?.length ?? 0 },
+          { key: 'updated', label: 'Last updated', kind: 'date', value: (item) => item.updatedAt },
+        ]}
         emptyTitle="No GRN entries yet"
-        emptyDescription="Raise a GRN against a weighed-in vehicle to book its goods."
-        emptyActionLabel={canCreate ? 'New GRN' : undefined}
-        onEmptyAction={canCreate ? () => router.push('/operations/grn/form') : undefined}
+        emptyDescription="Create one from a weigh bridge entry to receive its goods."
+        emptyActionLabel={add && 'New GRN'}
+        onEmptyAction={add}
         renderItem={(item) => {
-          const used = bagsUsedIn(item);
-          const total = item.total_bags || 0;
-          const short = total - used;
+          const missing = bagsShort(item);
           return (
             <RecordCard
               title={`GRN ${item.grn_id}`}
-              subtitle={`WBI ${item.wbi_id}${vehicleFor(item) ? ` · ${vehicleFor(item)}` : ''} · ${formatDate(item.date)}`}
-              badge={
-                short > 0
-                  ? { label: `${formatNumber(short)} short`, tone: 'warning' }
-                  : { label: 'Complete', tone: 'success' }
-              }
-              accent={short > 0 ? 'warning' : undefined}
-              fields={[
-                { label: 'Total bags', value: formatNumber(total) },
-                { label: 'Bags used', value: formatNumber(used), emphasis: true },
-                { label: 'Line items', value: item.entries?.length ?? 0 },
-                { label: 'Status', value: item.is_mutable ? 'Editable' : 'In inward entry' },
+              subtitle={[`WBI ${item.wbi_id}`, vehicleOf(item), formatDate(item.date)].filter(Boolean).join(' · ')}
+              badges={[
+                missing > 0
+                  ? { label: `${formatNumber(missing)} bags short`, tone: 'warning' }
+                  : { label: 'Complete', tone: 'success' },
+                ...(item.is_mutable ? [] : [{ label: 'In inward entry', tone: 'info' as const }]),
               ]}
-              onPress={() => router.push(`/operations/grn/${item._id}`)}
+              accent={missing > 0 ? 'warning' : undefined}
+              fields={[
+                { label: 'Total bags', value: formatNumber(item.total_bags) },
+                { label: 'Bags used', value: formatNumber(bagsUsedIn(item)), emphasis: true },
+                { label: 'Entries', value: item.entries?.length ?? 0 },
+                { label: 'Grades', value: gradesOf(item) },
+              ]}
+              onPress={() => open(item._id)}
               onMenu={() => setMenuFor(item)}
+              memos={memosOf(item._id, `GRN ${item.grn_id}`, gradesOfGrn(item.entries, lookups.gradeName))}
             />
           );
         }}
       />
 
-      {canCreate && <Fab onPress={() => router.push('/operations/grn/form')} label="New GRN" />}
+      {add && <Fab onPress={add} label="New GRN" />}
 
       <ActionSheet
         open={menuFor !== null}
         onClose={() => setMenuFor(null)}
         title={menuFor ? `GRN ${menuFor.grn_id}` : undefined}
         actions={[
+          { label: 'View details', icon: 'eye-outline', onPress: () => menuFor && open(menuFor._id) },
           {
-            label: 'View details',
-            icon: 'eye-outline',
-            onPress: () => menuFor && router.push(`/operations/grn/${menuFor._id}`),
+            label: 'Print',
+            icon: 'print-outline',
+            onPress: () => menuFor && void run('print', () => documentOf(menuFor)),
           },
           {
             label: 'Edit',
             icon: 'create-outline',
-            disabled: !canUpdate || !menuFor?.is_mutable,
-            disabledReason: 'Locked — used in an inward entry',
+            disabled: !canUpdate || !(menuFor?.is_mutable ?? true),
+            disabledReason: canUpdate ? GRN_LOCKED : 'Your role cannot change this',
             onPress: () => menuFor && router.push(`/operations/grn/form?id=${menuFor._id}`),
           },
           {
             label: 'Delete',
             icon: 'trash-outline',
             tone: 'danger',
-            disabled: !canDelete || !menuFor?.is_deletable,
-            disabledReason: 'Locked — used in an inward entry',
-            onPress: () => menuFor && setDeleteFor(menuFor),
+            disabled: !canDelete || !(menuFor?.is_deletable ?? true),
+            disabledReason: canDelete ? GRN_LOCKED : 'Your role cannot delete this',
+            onPress: () => setDeleteFor(menuFor),
           },
         ]}
       />
@@ -153,11 +177,12 @@ export default function GrnListScreen() {
       <ConfirmSheet
         open={deleteFor !== null}
         onClose={() => setDeleteFor(null)}
-        onConfirm={handleDelete}
+        onConfirm={() => void handleDelete()}
         loading={remove.isPending}
-        title="Delete this GRN?"
-        description={deleteFor ? `GRN ${deleteFor.grn_id} and its ${deleteFor.entries?.length ?? 0} line items will be removed.` : undefined}
+        title={deleteFor ? `Delete GRN ${deleteFor.grn_id}?` : ''}
+        description="Its entries, photos and notes are deleted with it. The weigh-in stays and can get a new GRN."
       />
+      {memoSheet}
     </Screen>
   );
 }

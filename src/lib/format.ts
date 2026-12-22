@@ -1,23 +1,20 @@
 /** Formatting helpers shared by every screen. Mirrors the web client's `lib/utils`. */
 
+import { IST_TIME_ZONE, todayIST } from './ist-date';
+
 export const EM_DASH = '—';
 
-/** `YYYY-MM-DD` in *local* time — never `toISOString`, which shifts the day. */
-export function toISODate(date: Date): string {
-  const y = date.getFullYear();
-  const m = `${date.getMonth() + 1}`.padStart(2, '0');
-  const d = `${date.getDate()}`.padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
+const IST = { timeZone: IST_TIME_ZONE } as const;
 
-export const today = () => toISODate(new Date());
+/** Today as the business counts it: the IST calendar day. */
+export const today = () => todayIST();
 
-/** "03 Aug 26" */
+/** "03 Aug 26", on the IST day the date filters use, whatever zone the phone is set to. */
 export function formatDate(value?: string | Date | null): string {
   if (!value) return EM_DASH;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return EM_DASH;
-  return date.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: '2-digit' });
+  return date.toLocaleDateString('en-IN', { ...IST, day: '2-digit', month: 'short', year: '2-digit' });
 }
 
 /** "03 Aug 26, 02:30 pm" — matches the web Created/Updated columns. */
@@ -26,6 +23,7 @@ export function formatDateTime(value?: string | Date | null): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return EM_DASH;
   return date.toLocaleString('en-IN', {
+    ...IST,
     day: '2-digit',
     month: 'short',
     year: '2-digit',
@@ -58,14 +56,17 @@ export function formatRelative(value?: string | Date | null): string {
   return `${count} ${chosen[0]}${count !== 1 ? 's' : ''} ago`;
 }
 
-/** Indian digit grouping, no currency symbol. */
-export function formatNumber(value?: number | string | null, fractionDigits = 0): string {
+/**
+ * Indian digit grouping, no currency symbol. Up to two decimals are shown when
+ * there are any; `fractionDigits` fixes how many.
+ */
+export function formatNumber(value?: number | string | null, fractionDigits?: number): string {
   if (value === null || value === undefined || value === '') return EM_DASH;
   const num = Number(value);
   if (Number.isNaN(num)) return EM_DASH;
   return num.toLocaleString('en-IN', {
-    minimumFractionDigits: fractionDigits,
-    maximumFractionDigits: fractionDigits,
+    minimumFractionDigits: fractionDigits ?? 0,
+    maximumFractionDigits: fractionDigits ?? 2,
   });
 }
 

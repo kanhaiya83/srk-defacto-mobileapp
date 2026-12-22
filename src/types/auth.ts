@@ -1,7 +1,8 @@
 /** Actions that can be permitted on a module. Mirrors the server registry. */
 export type Action = 'read' | 'create' | 'update' | 'delete';
 
-export type ModuleCategory = 'master' | 'operation' | 'report' | 'admin';
+/** `restriction` modules limit a user rather than grant access; they never apply to a Super Admin. */
+export type ModuleCategory = 'master' | 'operation' | 'report' | 'admin' | 'restriction';
 
 /** A permission string in `module:action` form, e.g. `vendor:create`. */
 export type Permission = string;
@@ -92,6 +93,7 @@ export interface PermissionModule {
   label: string;
   category: ModuleCategory;
   actions: Action[];
+  description?: string;
 }
 
 export interface Paginated<T> {

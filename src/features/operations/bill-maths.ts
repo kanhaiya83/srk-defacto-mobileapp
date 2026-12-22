@@ -86,5 +86,4 @@ export function computeBill(
 }
 
 /** E-way bill numbers are exactly twelve digits. */
-export const isValidEwayNumber = (value?: string | null): boolean =>
-  !value || /^\d{12}$/.test(String(value).trim());
+export const isValidEwayNumber = (value?: string | null): boolean => !value || /^\d{12}$/.test(String(value).trim());

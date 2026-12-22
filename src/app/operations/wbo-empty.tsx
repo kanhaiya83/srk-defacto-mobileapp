@@ -1,5 +1,5 @@
-import { WboScreen } from '@/features/operations/wbo-screen';
+import { WboList } from '@/features/outward/wbo-list';
 
 export default function WboEmptyScreen() {
-  return <WboScreen mode="empty" />;
+  return <WboList stage="empty" />;
 }

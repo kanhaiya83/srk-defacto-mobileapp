@@ -5,15 +5,7 @@ import { useTheme } from '@/theme';
 
 export type BadgeTone = 'neutral' | 'primary' | 'success' | 'warning' | 'danger' | 'info';
 
-export function Badge({
-  label,
-  tone = 'neutral',
-  style,
-}: {
-  label: string;
-  tone?: BadgeTone;
-  style?: ViewStyle;
-}) {
+export function Badge({ label, tone = 'neutral', style }: { label: string; tone?: BadgeTone; style?: ViewStyle }) {
   const theme = useTheme();
 
   const map: Record<BadgeTone, { bg: string; fg: string }> = {

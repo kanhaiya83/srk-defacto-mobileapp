@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Switch as RNSwitch, View, type ViewStyle } from 'react-native';
 import Animated, { LinearTransition } from 'react-native-reanimated';
 
@@ -35,7 +35,12 @@ export function SearchBar({
         style={{ flex: 1 }}
         rightSlot={
           value ? (
-            <Pressable hitSlop={8} accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => onChange('')}>
+            <Pressable
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Clear search"
+              onPress={() => onChange('')}
+            >
               <Ionicons name="close-circle" size={18} color={theme.colors.faintText} />
             </Pressable>
           ) : undefined
@@ -59,9 +64,13 @@ export function Segmented<T extends string>({
   style?: ViewStyle;
 }) {
   const theme = useTheme();
+  const scroller = useRef<ScrollView>(null);
+  const starts = useRef<Record<string, number>>({});
   return (
     <ScrollView
+      ref={scroller}
       horizontal
+      accessibilityRole="tablist"
       showsHorizontalScrollIndicator={false}
       contentContainerStyle={{ gap: theme.spacing.sm, paddingRight: theme.spacing.lg }}
       style={style}
@@ -72,9 +81,14 @@ export function Segmented<T extends string>({
           <Pressable
             key={option.value}
             accessibilityRole="tab"
-            accessibilityState={{ selected: active }}
+            aria-selected={active}
+            onLayout={({ nativeEvent }) => {
+              starts.current[option.value] = nativeEvent.layout.x;
+            }}
             onPress={() => {
               if (Platform.OS !== 'web') void Haptics.selectionAsync();
+              // Bring it fully into view, with some of the one before it, to show there is more that way.
+              scroller.current?.scrollTo({ x: Math.max(0, (starts.current[option.value] ?? 0) - 48), animated: true });
               onChange(option.value);
             }}
             style={{
@@ -82,7 +96,7 @@ export function Segmented<T extends string>({
               alignItems: 'center',
               gap: 6,
               paddingHorizontal: theme.spacing.md,
-              paddingVertical: 8,
+              minHeight: 40,
               borderRadius: theme.radius.pill,
               backgroundColor: active ? theme.colors.primary : theme.colors.surface,
               borderWidth: StyleSheet.hairlineWidth,
@@ -100,7 +114,11 @@ export function Segmented<T extends string>({
                   paddingVertical: 1,
                   borderRadius: theme.radius.pill,
                   alignItems: 'center',
-                  backgroundColor: active ? 'rgba(255,255,255,0.22)' : theme.colors.surfaceAlt,
+                  backgroundColor: active
+                    ? theme.dark
+                      ? 'rgba(255,255,255,0.3)'
+                      : 'rgba(0,0,0,0.22)'
+                    : theme.colors.surfaceAlt,
                 }}
               >
                 <Text variant="micro" style={{ color: active ? theme.colors.primaryText : theme.colors.faintText }}>
@@ -278,6 +296,8 @@ export function SwitchRow({
         )}
       </View>
       <RNSwitch
+        accessibilityLabel={label}
+        accessibilityHint={description}
         value={value}
         disabled={disabled}
         onValueChange={(next) => {
@@ -285,7 +305,9 @@ export function SwitchRow({
           onValueChange(next);
         }}
         trackColor={{ true: theme.colors.primary, false: theme.colors.borderStrong }}
-        thumbColor={Platform.OS === 'android' ? theme.colors.surface : undefined}
+        thumbColor={Platform.OS === 'ios' ? undefined : theme.colors.surface}
+        // Web only; it otherwise turns green when on.
+        {...(Platform.OS === 'web' ? { activeThumbColor: theme.colors.surface } : null)}
       />
     </View>
   );
@@ -294,11 +316,13 @@ export function SwitchRow({
 /** Tappable checkbox row, used where a switch would overstate the action. */
 export function CheckboxRow({
   label,
+  description,
   checked,
   onChange,
   disabled,
 }: {
   label: string;
+  description?: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
@@ -307,7 +331,8 @@ export function CheckboxRow({
   return (
     <Pressable
       accessibilityRole="checkbox"
-      accessibilityState={{ checked, disabled }}
+      aria-checked={checked}
+      aria-disabled={disabled}
       disabled={disabled}
       onPress={() => {
         if (Platform.OS !== 'web') void Haptics.selectionAsync();
@@ -317,6 +342,7 @@ export function CheckboxRow({
         flexDirection: 'row',
         alignItems: 'center',
         gap: theme.spacing.md,
+        minHeight: 44,
         paddingVertical: theme.spacing.sm,
         opacity: disabled ? 0.5 : 1,
       }}
@@ -335,9 +361,14 @@ export function CheckboxRow({
       >
         {checked && <Ionicons name="checkmark" size={15} color={theme.colors.primaryText} />}
       </View>
-      <Text variant="body" style={{ flex: 1 }}>
-        {label}
-      </Text>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text variant="body">{label}</Text>
+        {!!description && (
+          <Text variant="caption" tone="muted">
+            {description}
+          </Text>
+        )}
+      </View>
     </Pressable>
   );
 }
@@ -348,11 +379,14 @@ export function Callout({
   title,
   description,
   icon,
+  children,
 }: {
   tone?: 'info' | 'warning' | 'danger' | 'success';
   title: string;
   description?: string;
   icon?: keyof typeof Ionicons.glyphMap;
+  /** Buttons or detail under the text. */
+  children?: ReactNode;
 }) {
   const theme = useTheme();
   const map = {
@@ -365,6 +399,8 @@ export function Callout({
   return (
     <Animated.View
       layout={LinearTransition.duration(180)}
+      accessibilityRole={tone === 'danger' ? 'alert' : undefined}
+      accessibilityLiveRegion={tone === 'danger' ? 'assertive' : undefined}
       style={{
         flexDirection: 'row',
         gap: theme.spacing.md,
@@ -379,10 +415,11 @@ export function Callout({
           {title}
         </Text>
         {!!description && (
-          <Text variant="caption" style={{ color: map.fg, opacity: 0.9 }}>
+          <Text variant="caption" style={{ color: map.fg }}>
             {description}
           </Text>
         )}
+        {children}
       </View>
     </Animated.View>
   );
@@ -407,7 +444,8 @@ export function Accordion({
     <Animated.View layout={LinearTransition.duration(180)}>
       <Pressable
         accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
+        accessibilityLabel={caption ? `${title}. ${caption}` : title}
+        aria-expanded={open}
         onPress={() => {
           if (Platform.OS !== 'web') void Haptics.selectionAsync();
           setOpen((v) => !v);

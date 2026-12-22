@@ -1,122 +1,167 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
 import { View } from 'react-native';
 
-import { useOutward, useOutwardBillEntries } from '@/api/operations-api';
+import { useOutward, useOutwardWeighBridgeEntries } from '@/api/operations-api';
 import { getErrorMessage } from '@/api/request';
+import { SummaryStrip } from '@/components/summary-strip';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Card, SectionHeader } from '@/components/ui/card';
-import { EmptyState, ErrorState, Loading } from '@/components/ui/feedback';
-import { DetailRow, Segmented } from '@/components/ui/misc';
-import { Body, Header, Screen } from '@/components/ui/screen';
+import { ErrorState, Loading } from '@/components/ui/feedback';
+import { DetailRow } from '@/components/ui/misc';
+import { ActionBar, Body, Header, Screen } from '@/components/ui/screen';
 import { Text } from '@/components/ui/text';
+import { ScopeMemos } from '@/features/memos/scope-memos';
 import { useMasterLookups } from '@/features/operations/lookups';
-import { formatCurrency, formatDate, formatDateTime, formatNumber, formatWeight, refId, refLabel } from '@/lib/format';
+import { OutwardBills } from '@/features/outward/bills';
+import {
+  companiesOf,
+  dispatchCompany,
+  outwardAmount,
+  OUTWARD_LOCKED,
+  trucksByOutward,
+} from '@/features/outward/outward';
+import { commodityNames } from '@/features/outward/sale-order';
+import { StockTags } from '@/features/stock/stock-tags';
+import { useGoBack } from '@/hooks/use-go-back';
+import { usePermissions } from '@/hooks/use-permissions';
+import { EM_DASH, formatDate, formatDateTime, formatNumber, refId, refLabel } from '@/lib/format';
+import { lotRefOf } from '@/lib/lot-no';
 import { useTheme } from '@/theme';
 
-type Tab = 'dispatch' | 'bills';
-
+/** An outward: what was sent, on which truck, and the bills for it. */
 export default function OutwardDetailScreen() {
-  const theme = useTheme();
+  const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
-  const { id, tab: initialTab } = useLocalSearchParams<{ id: string; tab?: string }>();
+  const theme = useTheme();
+  const goBack = useGoBack('/operations/outward');
   const lookups = useMasterLookups();
+  const { can } = usePermissions();
+  const { data: outward, error, refetch } = useOutward(id);
+  const seesTrucks = can('wbo:read');
+  const truck = trucksByOutward(useOutwardWeighBridgeEntries(undefined, seesTrucks).data).get(id);
 
-  const { data: outward, isLoading, isError, error, refetch } = useOutward(id);
-  const bills = useOutwardBillEntries(id);
-  const [tab, setTab] = useState<Tab>(initialTab === 'bills' ? 'bills' : 'dispatch');
-
-  if (isLoading) {
+  if (!outward) {
     return (
       <Screen>
-        <Header title="Outward" />
-        <Loading label="Loading dispatch…" />
+        <Header title="Outward" onBack={goBack} />
+        {error ? (
+          <ErrorState message={getErrorMessage(error)} onRetry={() => void refetch()} />
+        ) : (
+          <Loading label="Loading outward…" />
+        )}
       </Screen>
     );
   }
 
-  if (isError || !outward) {
-    return (
-      <Screen>
-        <Header title="Outward" />
-        <ErrorState message={error ? getErrorMessage(error) : undefined} onRetry={() => void refetch()} />
-      </Screen>
-    );
-  }
+  const canUpdate = can('outward:update');
+  const preOutward = outward.dispatches[0]?.preoutward_id;
 
   return (
-    <Screen edges={['top']}>
-      <Header title={`Outward ${outward.outward_no}`} subtitle={lookups.vendorName(refId(outward.vendor_id))} />
-
+    <Screen>
+      <Header
+        title={`Outward #${outward.outward_no}`}
+        subtitle={refLabel(outward.vendor_id, 'vendor_name')}
+        onBack={goBack}
+        right={
+          canUpdate && !truck ? (
+            <Button
+              icon="create-outline"
+              variant="outline"
+              size="sm"
+              accessibilityLabel="Edit outward"
+              onPress={() => router.push(`/operations/outward/form?id=${outward._id}`)}
+            />
+          ) : undefined
+        }
+      />
       <Body>
         <Card>
+          {seesTrucks && (
+            <Badge
+              label={truck ? `WBO ${truck.wbo_id}` : 'Not weighed'}
+              tone={truck ? 'success' : 'warning'}
+              style={{ marginBottom: theme.spacing.md }}
+            />
+          )}
+          <DetailRow label="Buyer" value={refLabel(outward.vendor_id, 'vendor_name')} emphasis />
           <DetailRow label="Date" value={formatDate(outward.date)} />
-          <DetailRow label="Company group" value={lookups.companyGroupName(refId(outward.company_group_id))} />
-          <DetailRow label="Total bags" value={formatNumber(outward.total_bags)} emphasis />
-          <DetailRow label="Total weight" value={formatWeight(outward.total_weight)} />
-          <DetailRow
-            label="Commodities"
-            value={(outward.commodities ?? []).map((commodity) => commodity.commodity_name).join(', ')}
-          />
-          {!!outward.remarks && <DetailRow label="Remarks" value={outward.remarks} />}
+          <DetailRow label="Pre-outward" value={`#${preOutward?.preout_no ?? EM_DASH}`} />
+          <DetailRow label="Commodities" value={commodityNames(outward)} />
+          <DetailRow label="Company group" value={refLabel(outward.company_group_id, 'group_name')} />
+          <DetailRow label="Companies" value={companiesOf(outward, lookups)} />
+          {truck && <DetailRow label="Vehicle" value={truck.vehicle_no} />}
+          <DetailRow label="Remarks" value={outward.remarks} />
+          {truck && (
+            <Button
+              label="Open the weigh bridge entry"
+              icon="car-outline"
+              variant="outline"
+              size="sm"
+              style={{ marginTop: theme.spacing.md }}
+              onPress={() => router.push(`/operations/wbo/${truck._id}`)}
+            />
+          )}
+          {truck && canUpdate && (
+            <Text variant="caption" tone="muted" style={{ marginTop: theme.spacing.sm }}>
+              {OUTWARD_LOCKED}.
+            </Text>
+          )}
         </Card>
 
-        <Segmented<Tab>
-          value={tab}
-          onChange={setTab}
-          options={[
-            { value: 'dispatch', label: 'Dispatched stock', count: outward.dispatches?.length ?? 0 },
-            { value: 'bills', label: 'Bills', count: bills.data?.length ?? 0 },
-          ]}
+        <SummaryStrip
+          title="Sent"
+          bags={outward.total_bags ?? 0}
+          weight={outward.total_weight ?? 0}
+          amount={outwardAmount(outward)}
         />
 
-        {tab === 'dispatch' &&
-          (outward.dispatches ?? []).map((dispatch, index) => (
-            <Card key={dispatch._id ?? index}>
-              <View style={{ flexDirection: 'row', gap: theme.spacing.md, marginBottom: theme.spacing.sm }}>
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text variant="bodyStrong">{dispatch.entry_no ?? 'Batch'}</Text>
-                  <Text variant="caption" tone="muted">
-                    {dispatch.source_type?.replace('_', ' ') ?? 'Stock'}
+        <View style={{ gap: theme.spacing.md }}>
+          <SectionHeader title={`Stock (${outward.dispatches.length})`} />
+          {outward.dispatches.map((row, index) => {
+            const ledger = row.stock_ledger_id;
+            return (
+              <Card key={row._id ?? index}>
+                <View style={{ gap: 3, marginBottom: theme.spacing.sm }}>
+                  <Text variant="bodyStrong">
+                    {[`#${row.entry_no}`, ledger?.grade_id?.grade_name].filter(Boolean).join(' · ')}
                   </Text>
+                  <StockTags
+                    id={refId(ledger)}
+                    entryNo={row.entry_no ?? EM_DASH}
+                    source={row.source_type}
+                    lotRef={lotRefOf(ledger)}
+                  />
                 </View>
-                <Text variant="bodyStrong" tone="primary" numeric>
-                  {formatNumber(dispatch.bags_dispatched)} bags
-                </Text>
-              </View>
-              <DetailRow label="Weight" value={formatWeight(dispatch.dispatched_weight)} />
-              <DetailRow label="Rate" value={dispatch.rate_per_kg ? `${formatCurrency(dispatch.rate_per_kg)}/kg` : null} />
-              <DetailRow label="Company" value={refLabel(dispatch.company_id, 'company_name')} />
-            </Card>
-          ))}
+                <DetailRow label="Company" value={dispatchCompany(row, lookups)} />
+                <DetailRow label="Bags" value={formatNumber(row.bags_dispatched)} />
+                <DetailRow label="Weight" value={`${formatNumber(row.dispatched_weight)} kg`} emphasis />
+              </Card>
+            );
+          })}
+        </View>
 
-        {tab === 'bills' && (bills.data ?? []).length === 0 && (
-          <EmptyState
-            icon="receipt-outline"
-            title="No bills raised"
-            description="Sales bills for this dispatch will appear here once they are created."
-            compact
-          />
-        )}
+        {can('outward-bill:read') && <OutwardBills outward={outward} />}
 
-        {tab === 'bills' &&
-          (bills.data ?? []).map((bill) => (
-            <Card key={bill._id}>
-              <SectionHeader title={`Bill ${bill.bill_no || bill.bill_number}`} caption={formatDate(bill.bill_date)} />
-              <DetailRow label="Company" value={refLabel(bill.company_id, 'company_name')} />
-              <DetailRow label="Party" value={refLabel(bill.party_id, 'vendor_name')} />
-              <DetailRow label="Bags" value={formatNumber(bill.total_bags)} />
-              <DetailRow label="Bill weight" value={formatWeight(bill.bill_weight)} />
-              <DetailRow label="Rate" value={`${formatCurrency(bill.rate)}/kg`} />
-              <DetailRow label="Amount" value={formatCurrency(bill.amount)} />
-              <DetailRow label="GST" value={formatCurrency((bill.cgst || 0) + (bill.sgst || 0) + (bill.igst || 0))} />
-              <DetailRow label="Net amount" value={formatCurrency(bill.net_amount)} emphasis />
-            </Card>
-          ))}
-
+        <Card>
+          <SectionHeader title="Photos, videos and notes" caption="Loading, packing, the truck leaving" />
+          <ScopeMemos scopeType="OUTWARD" scopeId={outward._id} title={`Outward #${outward.outward_no}`} />
+        </Card>
         <Text variant="caption" tone="faint" style={{ textAlign: 'center' }}>
           Created {formatDateTime(outward.createdAt)} · Updated {formatDateTime(outward.updatedAt)}
         </Text>
       </Body>
+      {can('outward-challan-report:read') && (
+        <ActionBar>
+          <Button
+            label="Challan report"
+            icon="receipt-outline"
+            variant="outline"
+            style={{ flex: 1 }}
+            onPress={() => router.push(`/operations/outward-challan-report/${outward._id}`)}
+          />
+        </ActionBar>
+      )}
     </Screen>
   );
 }

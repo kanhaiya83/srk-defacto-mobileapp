@@ -16,10 +16,7 @@ import { useState, type Dispatch, type SetStateAction } from 'react';
  * `key` should identify the source record — typically its id, or `null` while
  * the data is still loading.
  */
-export function useSyncedState<T>(
-  key: string | null,
-  seed: () => T
-): [T, Dispatch<SetStateAction<T>>] {
+export function useSyncedState<T>(key: string | null, seed: () => T): [T, Dispatch<SetStateAction<T>>] {
   const [state, setState] = useState<T>(seed);
   const [syncedKey, setSyncedKey] = useState<string | null>(key);
 

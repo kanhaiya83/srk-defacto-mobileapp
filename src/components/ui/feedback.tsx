@@ -1,13 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, View, type ViewStyle } from 'react-native';
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withRepeat,
-  withTiming,
-} from 'react-native-reanimated';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 
 import { Button } from './button';
 import { Text } from './text';
@@ -20,7 +14,17 @@ import { useTheme } from '@/theme';
  * spinner: the layout does not jump when data lands, which is what makes a slow
  * network feel like a fast app.
  */
-export function Skeleton({ height = 16, width, radius, style }: { height?: number; width?: number | `${number}%`; radius?: number; style?: ViewStyle }) {
+export function Skeleton({
+  height = 16,
+  width,
+  radius,
+  style,
+}: {
+  height?: number;
+  width?: number | `${number}%`;
+  radius?: number;
+  style?: ViewStyle;
+}) {
   const theme = useTheme();
   const progress = useSharedValue(0.4);
 
@@ -50,7 +54,12 @@ export function Skeleton({ height = 16, width, radius, style }: { height?: numbe
 export function ListSkeleton({ rows = 6 }: { rows?: number }) {
   const theme = useTheme();
   return (
-    <View style={{ gap: theme.spacing.md, padding: theme.spacing.lg }}>
+    <View
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityLabel="Loading"
+      style={{ gap: theme.spacing.md, padding: theme.spacing.lg }}
+    >
       {Array.from({ length: rows }).map((_, index) => (
         <View
           key={index}
@@ -123,7 +132,9 @@ export function EmptyState({
           {description}
         </Text>
       )}
-      {actionLabel && onAction && <Button label={actionLabel} icon={actionIcon} onPress={onAction} />}
+      {actionLabel && onAction && (
+        <Button label={actionLabel} icon={actionIcon} onPress={onAction} style={{ alignSelf: 'center' }} />
+      )}
     </View>
   );
 }
@@ -131,7 +142,14 @@ export function EmptyState({
 export function ErrorState({ message, onRetry }: { message?: string; onRetry?: () => void }) {
   const theme = useTheme();
   return (
-    <View style={{ alignItems: 'center', gap: theme.spacing.md, paddingVertical: theme.spacing.xxxl, paddingHorizontal: theme.spacing.xl }}>
+    <View
+      style={{
+        alignItems: 'center',
+        gap: theme.spacing.md,
+        paddingVertical: theme.spacing.xxxl,
+        paddingHorizontal: theme.spacing.xl,
+      }}
+    >
       <View
         style={{
           width: 60,
@@ -157,7 +175,7 @@ export function Loading({ label }: { label?: string }) {
   const theme = useTheme();
   return (
     <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: theme.spacing.md }}>
-      <ActivityIndicator color={theme.colors.primary} />
+      <ActivityIndicator color={theme.colors.primary} accessibilityLabel={label ?? 'Loading'} />
       {!!label && (
         <Text variant="caption" tone="muted">
           {label}

@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { FlatList, Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
 
 import { Button } from './button';
-import { Input } from './field';
+import { Input, useFieldInfo } from './field';
 import { Sheet } from './sheet';
 import { Text } from './text';
 import { useTheme } from '@/theme';
@@ -14,6 +14,24 @@ export interface Option {
   /** Secondary line — the detail that disambiguates two similar labels. */
   description?: string;
   disabled?: boolean;
+  /** Pinned in its master: listed first and marked. */
+  is_pinned?: boolean;
+  is_default?: boolean;
+}
+
+const matches = (option: Option, terms: string[]) => {
+  const text = `${option.label} ${option.description ?? ''}`.toLowerCase();
+  return terms.every((term) => text.includes(term));
+};
+const termsOf = (query: string) => query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+
+/** Room kept inside the trigger for the clear button laid over it. */
+const CLEAR_WIDTH = 32;
+
+/** The pin on an entry its master lists first. */
+function PinMark() {
+  const theme = useTheme();
+  return <Ionicons name="pin" size={14} color={theme.colors.primary} accessibilityLabel="Pinned" />;
 }
 
 /**
@@ -35,6 +53,8 @@ export function Select({
   createLabel = 'Add new',
   style,
   clearable = false,
+  emptyText = 'Nothing to choose from',
+  compact = false,
 }: {
   value?: string | null;
   options: Option[];
@@ -48,20 +68,24 @@ export function Select({
   createLabel?: string;
   style?: ViewStyle;
   clearable?: boolean;
+  /** Shown when there are no options at all — say why, where it is known. */
+  emptyText?: string;
+  /** Leaves the chosen option's second line off the closed control. */
+  compact?: boolean;
 }) {
   const theme = useTheme();
+  const field = useFieldInfo();
+  const name = title ?? field.label ?? placeholder;
+  const invalid = error || field.invalid;
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
 
   const selected = options.find((option) => option.value === value);
+  const canClear = clearable && Boolean(selected) && !disabled;
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return options;
-    return options.filter(
-      (option) =>
-        option.label.toLowerCase().includes(q) || option.description?.toLowerCase().includes(q)
-    );
+    const terms = termsOf(query);
+    return terms.length ? options.filter((option) => matches(option, terms)) : options;
   }, [options, query]);
 
   return (
@@ -69,8 +93,10 @@ export function Select({
       <View style={[{ flexDirection: 'row', gap: theme.spacing.sm }, style]}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`${title ?? placeholder}. ${selected?.label ?? 'nothing selected'}`}
-          accessibilityState={{ disabled, expanded: open }}
+          accessibilityLabel={`${name}. ${selected ? [selected.label, !compact && selected.description].filter(Boolean).join(' ') : placeholder}`}
+          accessibilityHint={field.message ?? 'Opens a list to choose from'}
+          aria-disabled={disabled}
+          aria-expanded={open}
           disabled={disabled}
           onPress={() => {
             setQuery('');
@@ -80,9 +106,13 @@ export function Select({
             styles.trigger,
             {
               flex: 1,
-              backgroundColor: disabled ? theme.colors.surfaceAlt : pressed ? theme.colors.surfaceAlt : theme.colors.surface,
-              borderColor: error ? theme.colors.danger : theme.colors.border,
-              borderWidth: error ? 1.5 : 1,
+              backgroundColor: disabled
+                ? theme.colors.surfaceAlt
+                : pressed
+                  ? theme.colors.surfaceAlt
+                  : theme.colors.surface,
+              borderColor: invalid ? theme.colors.danger : theme.colors.border,
+              borderWidth: invalid ? 1.5 : 1,
               borderRadius: theme.radius.md,
               paddingHorizontal: theme.spacing.md,
               gap: theme.spacing.sm,
@@ -94,34 +124,51 @@ export function Select({
             <Text variant="body" tone={selected ? 'default' : 'faint'} numberOfLines={1}>
               {selected?.label ?? placeholder}
             </Text>
-            {!!selected?.description && (
+            {!!selected?.description && !compact && (
               <Text variant="caption" tone="faint" numberOfLines={1}>
                 {selected.description}
               </Text>
             )}
           </View>
-          {clearable && selected && !disabled ? (
-            <Pressable
-              hitSlop={8}
-              accessibilityRole="button"
-              accessibilityLabel="Clear selection"
-              onPress={() => onChange('')}
-            >
-              <Ionicons name="close-circle" size={18} color={theme.colors.faintText} />
-            </Pressable>
-          ) : null}
+          {canClear && <View style={{ width: CLEAR_WIDTH }} />}
           <Ionicons name="chevron-down" size={17} color={theme.colors.faintText} />
         </Pressable>
+
+        {/* Beside the trigger, not inside it: a button within a button cannot
+            be reached with a screen reader. */}
+        {canClear && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Clear ${name.replace(', required', '')}`}
+            onPress={() => onChange('')}
+            style={{
+              position: 'absolute',
+              top: 0,
+              bottom: 0,
+              right: theme.spacing.md + 17 + (onCreate ? 48 + theme.spacing.sm : 0),
+              width: CLEAR_WIDTH + theme.spacing.sm,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Ionicons name="close-circle" size={18} color={theme.colors.faintText} />
+          </Pressable>
+        )}
 
         {onCreate && !disabled && (
           <Button icon="add" variant="outline" onPress={onCreate} accessibilityLabel={createLabel} />
         )}
       </View>
 
-      <Sheet open={open} onClose={() => setOpen(false)} title={title ?? placeholder}>
+      <Sheet
+        open={open}
+        onClose={() => setOpen(false)}
+        title={title ?? field.label?.replace(', required', '') ?? placeholder}
+      >
         <View style={{ paddingHorizontal: theme.spacing.lg, gap: theme.spacing.md }}>
           {options.length > 8 && (
             <Input
+              accessibilityLabel="Search options"
               leftIcon="search"
               placeholder="Search…"
               value={query}
@@ -141,15 +188,18 @@ export function Select({
           ListEmptyComponent={
             <View style={{ paddingVertical: theme.spacing.xxl, alignItems: 'center', gap: theme.spacing.sm }}>
               <Ionicons name="search-outline" size={26} color={theme.colors.faintText} />
-              <Text tone="muted">No matches for “{query.trim()}”</Text>
+              <Text tone="muted" style={{ textAlign: 'center' }}>
+                {query.trim() ? `No matches for “${query.trim()}”` : emptyText}
+              </Text>
             </View>
           }
           renderItem={({ item }) => {
             const isSelected = item.value === value;
             return (
               <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ selected: isSelected, disabled: item.disabled }}
+                accessibilityRole="radio"
+                aria-checked={isSelected}
+                aria-disabled={item.disabled}
                 disabled={item.disabled}
                 onPress={() => {
                   onChange(item.value);
@@ -181,6 +231,7 @@ export function Select({
                     </Text>
                   )}
                 </View>
+                {item.is_pinned && <PinMark />}
                 {isSelected && <Ionicons name="checkmark" size={19} color={theme.colors.primary} />}
               </Pressable>
             );
@@ -214,15 +265,17 @@ export function MultiSelect({
   style?: ViewStyle;
 }) {
   const theme = useTheme();
+  const field = useFieldInfo();
+  const name = title ?? field.label ?? placeholder;
+  const invalid = error || field.invalid;
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
 
   const selected = options.filter((option) => values.includes(option.value));
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return options;
-    return options.filter((option) => option.label.toLowerCase().includes(q));
+    const terms = termsOf(query);
+    return terms.length ? options.filter((option) => matches(option, terms)) : options;
   }, [options, query]);
 
   const toggle = (value: string) =>
@@ -231,82 +284,106 @@ export function MultiSelect({
   return (
     <>
       <View style={[{ flexDirection: 'row', gap: theme.spacing.sm }, style]}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`${title ?? placeholder}. ${selected.length} selected`}
-          disabled={disabled}
-          onPress={() => {
-            setQuery('');
-            setOpen(true);
-          }}
-          style={({ pressed }) => [
+        <View
+          style={[
             styles.trigger,
             {
               flex: 1,
               minHeight: 48,
               paddingVertical: selected.length ? theme.spacing.sm : 0,
-              backgroundColor: disabled ? theme.colors.surfaceAlt : pressed ? theme.colors.surfaceAlt : theme.colors.surface,
-              borderColor: error ? theme.colors.danger : theme.colors.border,
-              borderWidth: error ? 1.5 : 1,
+              backgroundColor: disabled ? theme.colors.surfaceAlt : theme.colors.surface,
+              borderColor: invalid ? theme.colors.danger : theme.colors.border,
+              borderWidth: invalid ? 1.5 : 1,
               borderRadius: theme.radius.md,
               paddingHorizontal: theme.spacing.md,
               gap: theme.spacing.sm,
             },
           ]}
         >
-          <View style={[styles.chips, { flex: 1, gap: theme.spacing.xs }]}>
+          {/* Fills the box behind the chips, so each chip's remove button stays a
+            button of its own instead of being nested in this one. */}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${name}. ${selected.length ? selected.map((o) => o.label).join(', ') : placeholder}`}
+            accessibilityHint={field.message ?? 'Opens a list to choose from'}
+            aria-disabled={disabled}
+            aria-expanded={open}
+            disabled={disabled}
+            onPress={() => {
+              setQuery('');
+              setOpen(true);
+            }}
+            style={({ pressed }) => [
+              StyleSheet.absoluteFill,
+              { borderRadius: theme.radius.md, backgroundColor: pressed ? theme.colors.surfaceAlt : 'transparent' },
+            ]}
+          />
+          <View style={[styles.chips, styles.passThrough, { flex: 1, gap: theme.spacing.xs }]}>
             {selected.length === 0 ? (
-              <Text variant="body" tone="faint">
+              <Text variant="body" tone="faint" style={styles.inert} aria-hidden>
                 {placeholder}
               </Text>
             ) : (
               selected.map((option) => (
                 <View
                   key={option.value}
-                  style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 4,
-                    backgroundColor: theme.colors.primarySoft,
-                    borderRadius: theme.radius.pill,
-                    paddingLeft: 10,
-                    paddingRight: disabled ? 10 : 6,
-                    paddingVertical: 4,
-                  }}
+                  style={[
+                    styles.passThrough,
+                    {
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 4,
+                      backgroundColor: theme.colors.primarySoft,
+                      borderRadius: theme.radius.pill,
+                      paddingLeft: 10,
+                      paddingRight: disabled ? 10 : 0,
+                      minHeight: 28,
+                    },
+                  ]}
                 >
-                  <Text variant="caption" tone="primary">
+                  <Text variant="caption" tone="primary" style={styles.inert} aria-hidden>
                     {option.label}
                   </Text>
                   {!disabled && (
                     <Pressable
                       hitSlop={6}
+                      style={styles.chipRemove}
                       accessibilityRole="button"
                       accessibilityLabel={`Remove ${option.label}`}
                       onPress={() => toggle(option.value)}
                     >
-                      <Ionicons name="close-circle" size={14} color={theme.colors.primary} />
+                      <Ionicons name="close-circle" size={16} color={theme.colors.primary} />
                     </Pressable>
                   )}
                 </View>
               ))
             )}
           </View>
-          <Ionicons name="chevron-down" size={17} color={theme.colors.faintText} />
-        </Pressable>
+          <Ionicons name="chevron-down" size={17} color={theme.colors.faintText} style={styles.inert} aria-hidden />
+        </View>
 
-        {onCreate && !disabled && <Button icon="add" variant="outline" onPress={onCreate} accessibilityLabel="Add new" />}
+        {onCreate && !disabled && (
+          <Button icon="add" variant="outline" onPress={onCreate} accessibilityLabel="Add new" />
+        )}
       </View>
 
       <Sheet
         open={open}
         onClose={() => setOpen(false)}
-        title={title ?? placeholder}
+        title={title ?? field.label?.replace(', required', '') ?? placeholder}
         subtitle={`${values.length} selected`}
         footer={<Button label="Done" fullWidth onPress={() => setOpen(false)} style={{ flex: 1 }} />}
       >
         <View style={{ paddingHorizontal: theme.spacing.lg }}>
           {options.length > 8 && (
-            <Input leftIcon="search" placeholder="Search…" value={query} onChangeText={setQuery} autoCorrect={false} />
+            <Input
+              accessibilityLabel="Search options"
+              leftIcon="search"
+              placeholder="Search…"
+              value={query}
+              onChangeText={setQuery}
+              autoCorrect={false}
+            />
           )}
         </View>
 
@@ -326,7 +403,10 @@ export function MultiSelect({
             return (
               <Pressable
                 accessibilityRole="checkbox"
-                accessibilityState={{ checked: isSelected }}
+                aria-checked={isSelected}
+                aria-disabled={item.disabled}
+                accessibilityLabel={item.description ? `${item.label}, ${item.description}` : item.label}
+                disabled={item.disabled}
                 onPress={() => toggle(item.value)}
                 style={({ pressed }) => [
                   styles.option,
@@ -336,6 +416,7 @@ export function MultiSelect({
                     paddingHorizontal: theme.spacing.md,
                     paddingVertical: theme.spacing.md,
                     gap: theme.spacing.md,
+                    opacity: item.disabled ? 0.5 : 1,
                   },
                 ]}
               >
@@ -373,5 +454,9 @@ export function MultiSelect({
 const styles = StyleSheet.create({
   trigger: { flexDirection: 'row', alignItems: 'center', minHeight: 48 },
   option: { flexDirection: 'row', alignItems: 'center' },
+  // Lets touches between the children reach the button laid out behind them.
+  passThrough: { pointerEvents: 'box-none' },
+  inert: { pointerEvents: 'none' },
+  chipRemove: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' },
 });

@@ -80,7 +80,9 @@ export default function LoginScreen() {
               <Ionicons name="cube" size={26} color={theme.colors.primaryText} />
             </View>
             <View style={{ gap: 4 }}>
-              <Text variant="display">Defacto</Text>
+              <Text variant="display" accessibilityRole="header">
+                Defacto
+              </Text>
               <Text variant="body" tone="muted">
                 Sign in to manage inward, processing and dispatch.
               </Text>
@@ -133,7 +135,7 @@ export default function LoginScreen() {
               accessibilityRole="link"
               onPress={() => router.push('/forgot-password')}
               hitSlop={8}
-              style={{ alignSelf: 'center' }}
+              style={{ alignSelf: 'center', minHeight: 44, justifyContent: 'center' }}
             >
               <Text variant="label" tone="primary">
                 Forgot password?

@@ -16,6 +16,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from './text';
 import { useTheme } from '@/theme';
 
+/**
+ * Dragging a page puts the keyboard away. Not in a browser: there every scroll
+ * counts, also the one that brings the field just tapped into view.
+ */
+export const DISMISS_KEYBOARD = Platform.OS === 'web' ? 'none' : 'on-drag';
+
 /** App canvas. Every screen's outermost element. */
 export function Screen({
   children,
@@ -105,7 +111,7 @@ export function Header({
       )}
 
       <View style={{ flex: 1, gap: 1 }}>
-        <Text variant={large ? 'display' : 'title'} numberOfLines={1}>
+        <Text variant={large ? 'display' : 'title'} numberOfLines={1} accessibilityRole="header">
           {title}
         </Text>
         {!!subtitle && (
@@ -125,8 +131,14 @@ export function Body({
   children,
   contentContainerStyle,
   gap,
+  readOnly,
   ...rest
-}: ScrollViewProps & { children: ReactNode; gap?: number }) {
+}: ScrollViewProps & {
+  children: ReactNode;
+  gap?: number;
+  /** Nothing inside can be focused, so the body takes the focus that lets a keyboard scroll it. */
+  readOnly?: boolean;
+}) {
   const theme = useTheme();
   return (
     <KeyboardAvoidingView
@@ -136,7 +148,7 @@ export function Body({
     >
       <ScrollView
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode={DISMISS_KEYBOARD}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[
           {
@@ -146,6 +158,7 @@ export function Body({
           },
           contentContainerStyle,
         ]}
+        {...(readOnly && Platform.OS === 'web' ? { tabIndex: 0 as const } : null)}
         {...rest}
       >
         {children}

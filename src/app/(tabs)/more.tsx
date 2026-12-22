@@ -12,6 +12,8 @@ import { Text } from '@/components/ui/text';
 import { toast } from '@/components/ui/toast';
 import { Header, Screen } from '@/components/ui/screen';
 import { ADMIN } from '@/config/navigation';
+import { clearUploads } from '@/features/memos/upload-store';
+import { resetDateFilters } from '@/hooks/use-date-range-filter';
 import { usePermissions } from '@/hooks/use-permissions';
 import { API_BASE_URL } from '@/lib/env';
 import { formatDateTime, initialsOf } from '@/lib/format';
@@ -49,6 +51,8 @@ export default function MoreTab() {
       setConfirm(null);
       queryClient.clear();
       clearSession();
+      resetDateFilters();
+      clearUploads();
       router.replace('/login');
     }
   };
@@ -86,7 +90,7 @@ export default function MoreTab() {
               </Text>
               <View style={{ flexDirection: 'row', gap: 6 }}>
                 <Badge label={user?.role.name ?? 'No role'} tone="primary" />
-                {user?.isSuperAdmin && <Badge label="Super admin" tone="warning" />}
+                {user?.isSuperAdmin && user.role.name !== 'Super Admin' && <Badge label="Super admin" tone="warning" />}
               </View>
             </View>
           </View>

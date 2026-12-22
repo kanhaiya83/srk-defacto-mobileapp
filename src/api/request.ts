@@ -2,8 +2,9 @@ import axios, { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig 
 
 import { toast } from '@/components/ui/toast';
 import { API_BASE_URL } from '@/lib/env';
+import { getApiErrorMessage, markErrorHandled } from '@/lib/api-error';
 import { authStore } from '@/store/auth-store';
-import type { ApiError } from '@/types/auth';
+import type { ApiError, AuthUser } from '@/types/auth';
 
 const request = axios.create({
   baseURL: API_BASE_URL,
@@ -79,13 +80,53 @@ const isAuthEndpoint = (url?: string): boolean =>
         url.includes('/auth/reset-password'))
   );
 
+type RefreshedSession = { accessToken: string; user: AuthUser };
+
+let refreshInFlight: Promise<RefreshedSession> | null = null;
+
+const postRefresh = async (): Promise<RefreshedSession> => {
+  const attempt = async () => {
+    const { data } = await refreshClient.post('/api/auth/refresh');
+    return data.data as RefreshedSession;
+  };
+  try {
+    return await attempt();
+  } catch (error) {
+    const code = axios.isAxiosError(error)
+      ? (error.response?.data as { error?: ApiError } | undefined)?.error?.code
+      : undefined;
+    // The token was rotated a moment ago and the cookie jar already holds the newer one.
+    if (code === 'REFRESH_SUPERSEDED') return attempt();
+    throw error;
+  }
+};
+
+/** True when the server refused the session itself, not merely this attempt. */
+export const isSessionRejected = (error: unknown): boolean => {
+  const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+  return status === 400 || status === 401 || status === 403;
+};
+
+/** Refreshes the session once, however many callers ask at the same moment. */
+export const refreshSession = (): Promise<RefreshedSession> => {
+  if (!refreshInFlight) {
+    refreshInFlight = postRefresh().finally(() => {
+      refreshInFlight = null;
+    });
+  }
+  return refreshInFlight;
+};
+
 request.interceptors.response.use(
   (response: AxiosResponse) => response,
 
-  async (error: AxiosError<{ error?: ApiError }>) => {
+  async (error: AxiosError<{ error?: ApiError | string }>) => {
     const originalRequest = error.config as RetriableConfig | undefined;
     const status = error.response?.status;
-    const apiError = error.response?.data?.error;
+    // Business endpoints answer `{ error: "message" }`; the auth layer answers
+    // `{ error: { code, message } }`. Only the object form carries a code.
+    const rawError = error.response?.data?.error;
+    const apiError = rawError && typeof rawError === 'object' ? rawError : undefined;
 
     // ------------------------------------------------------------ network
     if (!error.response) {
@@ -94,6 +135,7 @@ request.interceptors.response.use(
       toast.error('Network error', {
         description: 'Could not reach the server. Check your connection.',
       });
+      markErrorHandled(error);
       return Promise.reject(error);
     }
 
@@ -105,11 +147,13 @@ request.interceptors.response.use(
       if (apiError && unrecoverable.includes(apiError.code)) {
         handleSessionExpiry();
         toast.error('Session ended', { description: apiError.message });
+        markErrorHandled(error);
         return Promise.reject(error);
       }
 
       if (originalRequest._retry) {
         handleSessionExpiry();
+        markErrorHandled(error);
         return Promise.reject(error);
       }
 
@@ -130,8 +174,7 @@ request.interceptors.response.use(
       isRefreshing = true;
 
       try {
-        const { data } = await refreshClient.post('/api/auth/refresh');
-        const newToken: string = data.data.accessToken;
+        const { accessToken: newToken } = await refreshSession();
 
         authStore.setToken(newToken);
         flushQueue(null, newToken);
@@ -139,6 +182,14 @@ request.interceptors.response.use(
         originalRequest.headers.Authorization = `Bearer ${newToken}`;
         return request(originalRequest);
       } catch (refreshError) {
+        if (!isSessionRejected(refreshError)) {
+          // Rate limited, offline or a server fault: the session may still be
+          // good, so fail this request and let the next one try again.
+          flushQueue(refreshError, null);
+          return Promise.reject(refreshError);
+        }
+        // The user is sent to the sign-in screen; no per-screen error toast.
+        markErrorHandled(refreshError);
         flushQueue(refreshError, null);
         handleSessionExpiry();
         return Promise.reject(refreshError);
@@ -153,47 +204,43 @@ request.interceptors.response.use(
       const details = apiError?.details as { code?: string } | undefined;
       if (details?.code === 'PASSWORD_CHANGE_REQUIRED') {
         onPasswordChangeRequired?.();
+        markErrorHandled(error);
         return Promise.reject(error);
       }
 
       toast.error('Access denied', {
-        description: apiError?.message ?? 'You do not have permission to do that.',
+        description: getApiErrorMessage(error, 'You do not have permission to do that.'),
       });
+      markErrorHandled(error);
       return Promise.reject(error);
     }
 
     // --------------------------------------------------------------- 429
     if (status === 429) {
       toast.error('Too many requests', { description: 'Please slow down and try again in a moment.' });
+      markErrorHandled(error);
       return Promise.reject(error);
     }
 
     // --------------------------------------------------------------- 5xx
     if (status && status >= 500) {
       toast.error('Server error', {
-        description: apiError?.requestId
-          ? `Something went wrong. Reference: ${apiError.requestId}`
-          : 'Something went wrong. Please try again.',
+        description:
+          typeof rawError === 'string'
+            ? rawError
+            : apiError?.requestId
+              ? `Something went wrong. Reference: ${apiError.requestId}`
+              : 'Something went wrong. Please try again.',
       });
+      markErrorHandled(error);
     }
 
     return Promise.reject(error);
   }
 );
 
-/** Extracts a displayable message from an axios error. */
-export const getErrorMessage = (error: unknown, fallback = 'Something went wrong'): string => {
-  if (axios.isAxiosError(error)) {
-    const apiError = (error.response?.data as { error?: ApiError } | undefined)?.error;
-    if (apiError?.details && Array.isArray(apiError.details)) {
-      const issues = apiError.details as Array<{ field: string; message: string }>;
-      if (issues.length > 0) return issues.map((i) => i.message).join(', ');
-    }
-    return apiError?.message ?? error.message ?? fallback;
-  }
-  if (error instanceof Error) return error.message;
-  return fallback;
-};
+/** Extracts a displayable message from an axios error (either server error shape). */
+export const getErrorMessage = getApiErrorMessage;
 
 export { refreshClient };
 export default request;

@@ -1,9 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import request from './request';
+import { pinnedFirst } from '@/lib/master-flags';
 
 export interface Agent {
   _id: string;
   id: string;
+  /** The master's single default entry: new records start with it. */
+  is_default?: boolean;
+  /** Pinned entries are listed first in dropdowns. */
+  is_pinned?: boolean;
   agent_name: string;
   office_address: string;
   aadhaar_no: string;
@@ -22,6 +27,10 @@ export interface Agent {
 export interface BagType {
   _id: string;
   id: string;
+  /** The master's single default entry: new records start with it. */
+  is_default?: boolean;
+  /** Pinned entries are listed first in dropdowns. */
+  is_pinned?: boolean;
   bag_type_name: string;
   createdAt?: string;
   updatedAt?: string;
@@ -30,6 +39,10 @@ export interface BagType {
 export interface BagGrade {
   _id: string;
   id: string;
+  /** The master's single default entry: new records start with it. */
+  is_default?: boolean;
+  /** Pinned entries are listed first in dropdowns. */
+  is_pinned?: boolean;
   title: string;
   createdAt?: string;
   updatedAt?: string;
@@ -38,6 +51,10 @@ export interface BagGrade {
 export interface BagTypeConfiguration {
   _id: string;
   id: string;
+  /** The master's single default entry: new records start with it. */
+  is_default?: boolean;
+  /** Pinned entries are listed first in dropdowns. */
+  is_pinned?: boolean;
   bag_type_id: string;
   bag_grade_id: string;
   bag_size_kg: number;
@@ -49,6 +66,10 @@ export interface BagTypeConfiguration {
 export interface Commodity {
   _id: string;
   id: string;
+  /** The master's single default entry: new records start with it. */
+  is_default?: boolean;
+  /** Pinned entries are listed first in dropdowns. */
+  is_pinned?: boolean;
   commodity_name: string;
   createdAt?: string;
   updatedAt?: string;
@@ -57,6 +78,10 @@ export interface Commodity {
 export interface Company {
   _id: string;
   id: string;
+  /** The master's single default entry: new records start with it. */
+  is_default?: boolean;
+  /** Pinned entries are listed first in dropdowns. */
+  is_pinned?: boolean;
   company_name: string;
   slug: string;
   office_address: string;
@@ -79,6 +104,10 @@ export interface Company {
 export interface CompanyGroup {
   _id: string;
   id: string;
+  /** The master's single default entry: new records start with it. */
+  is_default?: boolean;
+  /** Pinned entries are listed first in dropdowns. */
+  is_pinned?: boolean;
   group_name: string;
   company_ids: string[];
   createdAt?: string;
@@ -88,6 +117,10 @@ export interface CompanyGroup {
 export interface Grade {
   _id: string;
   id: string;
+  /** The master's single default entry: new records start with it. */
+  is_default?: boolean;
+  /** Pinned entries are listed first in dropdowns. */
+  is_pinned?: boolean;
   grade_name: string;
   commodity_id: string;
   rate?: number;
@@ -98,6 +131,10 @@ export interface Grade {
 export interface SourceLocation {
   _id: string;
   id: string;
+  /** The master's single default entry: new records start with it. */
+  is_default?: boolean;
+  /** Pinned entries are listed first in dropdowns. */
+  is_pinned?: boolean;
   source_location_name: string;
   createdAt?: string;
   updatedAt?: string;
@@ -106,6 +143,10 @@ export interface SourceLocation {
 export interface Vendor {
   _id: string;
   id: string;
+  /** The master's single default entry: new records start with it. */
+  is_default?: boolean;
+  /** Pinned entries are listed first in dropdowns. */
+  is_pinned?: boolean;
   category: string[];
   vendor_name: string;
   pan_no: string;
@@ -138,6 +179,10 @@ export interface VendorBankDetails {
 export interface WarehouseLocation {
   _id: string;
   id: string;
+  /** The master's single default entry: new records start with it. */
+  is_default?: boolean;
+  /** Pinned entries are listed first in dropdowns. */
+  is_pinned?: boolean;
   location_name: string;
   sub_locations: { id: string; name: string }[];
   createdAt?: string;
@@ -147,6 +192,10 @@ export interface WarehouseLocation {
 export interface WeighBridge {
   _id: string;
   id: string;
+  /** The master's single default entry: new records start with it. */
+  is_default?: boolean;
+  /** Pinned entries are listed first in dropdowns. */
+  is_pinned?: boolean;
   name: string;
   createdAt?: string;
   updatedAt?: string;
@@ -155,11 +204,15 @@ export interface WeighBridge {
 export interface Machine {
   _id: string;
   id: string;
+  /** The master's single default entry: new records start with it. */
+  is_default?: boolean;
+  /** Pinned entries are listed first in dropdowns. */
+  is_pinned?: boolean;
   machine_name: string;
   remark?: string;
   locked_in_lot?: {
     _id: string;
-    lot_no: number;
+    lot_no: string;
   };
   createdAt?: string;
   updatedAt?: string;
@@ -184,6 +237,7 @@ export const useAgents = () => {
   return useQuery({
     queryKey: [AGENTS],
     queryFn: () => request.get<Agent[]>('/api/agents').then(res => res.data.map(item => ({ ...item, id: item._id }))),
+    select: pinnedFirst,
   });
 };
 
@@ -223,6 +277,7 @@ export const useBagTypes = () => {
   return useQuery({
     queryKey: [BAG_TYPES],
     queryFn: () => request.get<BagType[]>('/api/bag-types').then(res => res.data.map(item => ({ ...item, id: item._id }))),
+    select: pinnedFirst,
   });
 };
 
@@ -262,6 +317,7 @@ export const useBagGrades = () => {
   return useQuery({
     queryKey: [BAG_GRADES],
     queryFn: () => request.get<BagGrade[]>('/api/bag-grades').then(res => res.data.map(item => ({ ...item, id: item._id }))),
+    select: pinnedFirst,
   });
 };
 
@@ -301,6 +357,7 @@ export const useBagTypeConfigurations = () => {
   return useQuery({
     queryKey: [BAG_TYPE_CONFIGURATIONS],
     queryFn: () => request.get<BagTypeConfiguration[]>('/api/bag-type-configurations').then(res => res.data.map(item => ({ ...item, id: item._id }))),
+    select: pinnedFirst,
   });
 };
 
@@ -340,6 +397,7 @@ export const useCommodities = () => {
   return useQuery({
     queryKey: [COMMODITIES],
     queryFn: () => request.get<Commodity[]>('/api/commodities').then(res => res.data.map(item => ({ ...item, id: item._id }))),
+    select: pinnedFirst,
   });
 };
 
@@ -379,6 +437,7 @@ export const useCompanies = () => {
   return useQuery({
     queryKey: [COMPANIES],
     queryFn: () => request.get<Company[]>('/api/companies').then(res => res.data.map(item => ({ ...item, id: item._id }))),
+    select: pinnedFirst,
   });
 };
 
@@ -418,6 +477,7 @@ export const useCompanyGroups = () => {
   return useQuery({
     queryKey: [COMPANY_GROUPS],
     queryFn: () => request.get<CompanyGroup[]>('/api/company-groups').then(res => res.data.map(item => ({ ...item, id: item._id }))),
+    select: pinnedFirst,
   });
 };
 
@@ -457,6 +517,7 @@ export const useGrades = () => {
   return useQuery({
     queryKey: [GRADES],
     queryFn: () => request.get<Grade[]>('/api/grades').then(res => res.data.map(item => ({ ...item, id: item._id }))),
+    select: pinnedFirst,
   });
 };
 
@@ -496,6 +557,7 @@ export const useSourceLocations = () => {
   return useQuery({
     queryKey: [SOURCE_LOCATIONS],
     queryFn: () => request.get<SourceLocation[]>('/api/source-locations').then(res => res.data.map(item => ({ ...item, id: item._id }))),
+    select: pinnedFirst,
   });
 };
 
@@ -535,6 +597,7 @@ export const useVendors = () => {
   return useQuery({
     queryKey: [VENDORS],
     queryFn: () => request.get<Vendor[]>('/api/vendors').then(res => res.data.map(item => ({ ...item, id: item._id }))),
+    select: pinnedFirst,
   });
 };
 
@@ -613,6 +676,7 @@ export const useWarehouseLocations = () => {
   return useQuery({
     queryKey: [WAREHOUSE_LOCATIONS],
     queryFn: () => request.get<WarehouseLocation[]>('/api/warehouse-locations').then(res => res.data.map(item => ({ ...item, id: item._id }))),
+    select: pinnedFirst,
   });
 };
 
@@ -652,6 +716,7 @@ export const useMachines = () => {
   return useQuery({
     queryKey: [MACHINES],
     queryFn: () => request.get<Machine[]>('/api/machines').then(res => res.data.map(item => ({ ...item, id: item._id }))),
+    select: pinnedFirst,
   });
 };
 
@@ -691,6 +756,7 @@ export const useWeighBridges = () => {
   return useQuery({
     queryKey: [WEIGH_BRIDGES],
     queryFn: () => request.get<WeighBridge[]>('/api/weigh-bridges').then(res => res.data.map(item => ({ ...item, id: item._id }))),
+    select: pinnedFirst,
   });
 };
 
@@ -724,4 +790,48 @@ export const useDeleteWeighBridge = () => {
     mutationFn: (id: string) => request.delete(`/api/weigh-bridges/${id}`).then(res => res.data),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [WEIGH_BRIDGES] }),
   });
+};
+
+// ---------------------------------------------------------------------------
+// Default and pin
+// ---------------------------------------------------------------------------
+
+/** Each master's API path and list cache key, for the default / pin actions. */
+const MASTER_FLAG_TARGETS = {
+  agent: { path: '/api/agents', key: AGENTS },
+  'bag-type': { path: '/api/bag-types', key: BAG_TYPES },
+  'bag-grade': { path: '/api/bag-grades', key: BAG_GRADES },
+  'bag-type-config': { path: '/api/bag-type-configurations', key: BAG_TYPE_CONFIGURATIONS },
+  commodity: { path: '/api/commodities', key: COMMODITIES },
+  company: { path: '/api/companies', key: COMPANIES },
+  'company-group': { path: '/api/company-groups', key: COMPANY_GROUPS },
+  grade: { path: '/api/grades', key: GRADES },
+  machine: { path: '/api/machines', key: MACHINES },
+  'source-location': { path: '/api/source-locations', key: SOURCE_LOCATIONS },
+  vendor: { path: '/api/vendors', key: VENDORS },
+  'warehouse-location': { path: '/api/warehouse-locations', key: WAREHOUSE_LOCATIONS },
+  'weigh-bridge': { path: '/api/weigh-bridges', key: WEIGH_BRIDGES },
+} as const;
+
+export type MasterFlagKind = keyof typeof MASTER_FLAG_TARGETS;
+
+/**
+ * Make an entry the master's default (the previous default is cleared by the server), or clear it.
+ * Pin or unpin an entry; any number can be pinned.
+ */
+export const useMasterFlags = (kind: MasterFlagKind) => {
+  const queryClient = useQueryClient();
+  const { path, key } = MASTER_FLAG_TARGETS[kind];
+  const refresh = () => queryClient.invalidateQueries({ queryKey: [key] });
+  const setDefault = useMutation({
+    mutationFn: ({ id, value }: { id: string; value: boolean }) =>
+      request.patch(`${path}/${id}/default`, { value }).then(res => res.data),
+    onSuccess: refresh,
+  });
+  const setPinned = useMutation({
+    mutationFn: ({ id, value }: { id: string; value: boolean }) =>
+      request.patch(`${path}/${id}/pin`, { value }).then(res => res.data),
+    onSuccess: refresh,
+  });
+  return { setDefault, setPinned };
 };

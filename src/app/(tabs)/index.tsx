@@ -12,14 +12,17 @@ import {
   usePreOutwards,
   useSaleOrders,
   useStockLedgerAll,
+  type InwardWeighBridgeEntry,
 } from '@/api/operations-api';
 import { Card, SectionHeader } from '@/components/ui/card';
-import { Skeleton } from '@/components/ui/feedback';
+import { EmptyState, Skeleton } from '@/components/ui/feedback';
 import { StatTile } from '@/components/ui/misc';
 import { Screen } from '@/components/ui/screen';
 import { Text } from '@/components/ui/text';
+import { NAV_SECTIONS, permissionsFor } from '@/config/navigation';
 import { usePermissions } from '@/hooks/use-permissions';
-import { formatNumber, formatRelative, formatWeight } from '@/lib/format';
+import { EM_DASH, formatNumber, formatRelative, formatWeight, today } from '@/lib/format';
+import { istDayOf } from '@/lib/ist-date';
 import { useAuthStore } from '@/store/auth-store';
 import { useTheme } from '@/theme';
 
@@ -38,7 +41,7 @@ export default function HomeScreen() {
   const theme = useTheme();
   const queryClient = useQueryClient();
   const user = useAuthStore((s) => s.user);
-  const { can } = usePermissions();
+  const { can, canAny } = usePermissions();
   const [refreshing, setRefreshing] = useState(false);
 
   const greeting = useMemo(() => {
@@ -71,10 +74,18 @@ export default function HomeScreen() {
         </Animated.View>
 
         {can('inventory:read') && <StockOnHand />}
-        {can('wbi:read') && <GateStatus />}
+        {can('wbi:read') && <GateStatus showGrn={can('grn:read')} />}
         {(can('saleorder:read') || can('lot:read') || can('preoutward:read')) && <PipelineStatus />}
 
         <QuickActions />
+
+        {!NAV_SECTIONS.some((section) => section.items.some((item) => canAny(...permissionsFor(item)))) && (
+          <EmptyState
+            icon="lock-closed-outline"
+            title="No pages available"
+            description="Your role does not include any pages yet. Ask your administrator to give you access."
+          />
+        )}
       </ScrollView>
     </Screen>
   );
@@ -135,28 +146,27 @@ function StockOnHand() {
 
 // ----------------------------------------------------------------- gate tiles
 
-function GateStatus() {
+function GateStatus({ showGrn }: { showGrn: boolean }) {
   const theme = useTheme();
   const router = useRouter();
   const { data: wbis, isLoading } = useInwardWeighBridgeEntries();
-  const { data: grns } = useGenerateGrnEntries();
 
   const stats = useMemo(() => {
     const entries = wbis ?? [];
-    const awaitingWeight = entries.filter((entry) => !entry.empty_weight || entry.empty_weight <= 0);
-    const grnIds = new Set((grns ?? []).map((grn) => grn.wbi_id));
-    const awaitingGrn = entries.filter(
-      (entry) => entry.empty_weight && entry.empty_weight > 0 && !grnIds.has(entry.wbi_id)
-    );
-    const todayKey = new Date().toDateString();
-    const arrivedToday = entries.filter((entry) => entry.date && new Date(entry.date).toDateString() === todayKey);
-    return { awaitingWeight, awaitingGrn, arrivedToday };
-  }, [wbis, grns]);
+    const day = today();
+    return {
+      awaitingWeight: entries.filter((entry) => !entry.empty_weight || entry.empty_weight <= 0),
+      arrivedToday: entries.filter((entry) => entry.date && istDayOf(entry.date) === day),
+    };
+  }, [wbis]);
 
   const recent = useMemo(
     () =>
       [...(wbis ?? [])]
-        .sort((a, b) => new Date(b.updatedAt ?? b.createdAt ?? 0).getTime() - new Date(a.updatedAt ?? a.createdAt ?? 0).getTime())
+        .sort(
+          (a, b) =>
+            new Date(b.updatedAt ?? b.createdAt ?? 0).getTime() - new Date(a.updatedAt ?? a.createdAt ?? 0).getTime()
+        )
         .slice(0, 3),
     [wbis]
   );
@@ -178,13 +188,7 @@ function GateStatus() {
               tone={stats.awaitingWeight.length > 0 ? 'warning' : 'success'}
               onPress={() => router.push('/operations/wbi-final')}
             />
-            <StatTile
-              label="Weighed, no GRN"
-              value={formatNumber(stats.awaitingGrn.length)}
-              icon="document-text-outline"
-              tone={stats.awaitingGrn.length > 0 ? 'info' : 'neutral'}
-              onPress={() => router.push('/operations/grn')}
-            />
+            {showGrn && <AwaitingGrnTile entries={wbis ?? []} />}
             <StatTile
               label="Arrived today"
               value={formatNumber(stats.arrivedToday.length)}
@@ -220,7 +224,9 @@ function GateStatus() {
                       alignItems: 'center',
                       justifyContent: 'center',
                       backgroundColor:
-                        entry.empty_weight && entry.empty_weight > 0 ? theme.colors.successSoft : theme.colors.warningSoft,
+                        entry.empty_weight && entry.empty_weight > 0
+                          ? theme.colors.successSoft
+                          : theme.colors.warningSoft,
                     }}
                   >
                     <Ionicons
@@ -248,55 +254,81 @@ function GateStatus() {
   );
 }
 
+/** Its own component, so its request is only made for a role that may read GRNs. */
+function AwaitingGrnTile({ entries }: { entries: InwardWeighBridgeEntry[] }) {
+  const router = useRouter();
+  const { data: grns } = useGenerateGrnEntries();
+  const billed = new Set((grns ?? []).map((grn) => grn.wbi_id));
+  const waiting = entries.filter((entry) => (entry.empty_weight ?? 0) > 0 && !billed.has(entry.wbi_id)).length;
+  return (
+    <StatTile
+      label="Weighed, no GRN"
+      value={grns ? formatNumber(waiting) : EM_DASH}
+      icon="document-text-outline"
+      tone={waiting > 0 ? 'info' : 'neutral'}
+      onPress={() => router.push('/operations/grn')}
+    />
+  );
+}
+
 // ------------------------------------------------------------- pipeline tiles
 
 function PipelineStatus() {
   const theme = useTheme();
-  const router = useRouter();
   const { can } = usePermissions();
-
-  const { data: saleOrders } = useSaleOrders();
-  const { data: lots } = useLots();
-  const { data: preOutwards } = usePreOutwards();
-
-  const openOrders = (saleOrders ?? []).filter((order) => !order.is_completed).length;
-  const openLots = (lots ?? []).filter((lot) => !lot.is_complete).length;
-  const pendingDispatch = (preOutwards ?? []).reduce((sum, pre) => sum + (pre.total_bags_remaining ?? 0), 0);
 
   return (
     <View style={{ gap: theme.spacing.md }}>
       <SectionHeader title="In flight" caption="Work already started and not yet closed" />
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.md }}>
-        {can('saleorder:read') && (
-          <StatTile
-            label="Open sale orders"
-            value={formatNumber(openOrders)}
-            icon="cart-outline"
-            tone="primary"
-            onPress={() => router.push('/operations/saleorder')}
-          />
-        )}
-        {can('lot:read') && (
-          <StatTile
-            label="Lots in progress"
-            value={formatNumber(openLots)}
-            icon="cog-outline"
-            tone="warning"
-            onPress={() => router.push('/operations/lot')}
-          />
-        )}
-        {can('preoutward:read') && (
-          <StatTile
-            label="Bags reserved"
-            value={formatNumber(pendingDispatch)}
-            hint="Awaiting dispatch"
-            icon="file-tray-full-outline"
-            tone="info"
-            onPress={() => router.push('/operations/preoutward')}
-          />
-        )}
+        {can('saleorder:read') && <OpenOrdersTile />}
+        {can('lot:read') && <OpenLotsTile />}
+        {can('preoutward:read') && <ReservedBagsTile />}
       </View>
     </View>
+  );
+}
+
+function OpenOrdersTile() {
+  const router = useRouter();
+  const { data } = useSaleOrders();
+  return (
+    <StatTile
+      label="Open sale orders"
+      value={data ? formatNumber(data.filter((order) => !order.is_completed).length) : EM_DASH}
+      icon="cart-outline"
+      tone="primary"
+      onPress={() => router.push('/operations/saleorder')}
+    />
+  );
+}
+
+function OpenLotsTile() {
+  const router = useRouter();
+  const { data } = useLots();
+  return (
+    <StatTile
+      label="Lots in progress"
+      value={data ? formatNumber(data.filter((lot) => !lot.is_complete).length) : EM_DASH}
+      icon="cog-outline"
+      tone="warning"
+      onPress={() => router.push('/operations/lot')}
+    />
+  );
+}
+
+function ReservedBagsTile() {
+  const router = useRouter();
+  const { data } = usePreOutwards();
+  return (
+    <StatTile
+      label="Bags reserved"
+      value={data ? formatNumber(data.reduce((sum, pre) => sum + (pre.total_bags_remaining ?? 0), 0)) : EM_DASH}
+      hint="Awaiting dispatch"
+      icon="file-tray-full-outline"
+      tone="info"
+      onPress={() => router.push('/operations/preoutward')}
+    />
   );
 }
 
@@ -308,12 +340,42 @@ function QuickActions() {
   const { can } = usePermissions();
 
   const actions = [
-    { label: 'Weigh in', icon: 'speedometer-outline' as const, path: '/operations/wbi/form?mode=initial', permission: 'wbi:create' },
-    { label: 'New GRN', icon: 'document-text-outline' as const, path: '/operations/grn/form', permission: 'grn:create' },
-    { label: 'Inventory', icon: 'clipboard-outline' as const, path: '/operations/inventory', permission: 'inventory:read' },
-    { label: 'Transfer', icon: 'swap-horizontal-outline' as const, path: '/operations/stock-transfer', permission: 'stock-transfer:read' },
-    { label: 'Sale order', icon: 'cart-outline' as const, path: '/operations/saleorder/form', permission: 'saleorder:create' },
-    { label: 'Dispatch', icon: 'cloud-upload-outline' as const, path: '/operations/outward', permission: 'outward:read' },
+    {
+      label: 'Weigh in',
+      icon: 'speedometer-outline' as const,
+      path: '/operations/wbi/form?mode=initial',
+      permission: 'wbi:create',
+    },
+    {
+      label: 'New GRN',
+      icon: 'document-text-outline' as const,
+      path: '/operations/grn/form',
+      permission: 'grn:create',
+    },
+    {
+      label: 'Inventory',
+      icon: 'clipboard-outline' as const,
+      path: '/operations/inventory',
+      permission: 'inventory:read',
+    },
+    {
+      label: 'Transfer',
+      icon: 'swap-horizontal-outline' as const,
+      path: '/operations/stock-transfer',
+      permission: 'stock-transfer:read',
+    },
+    {
+      label: 'Sale order',
+      icon: 'cart-outline' as const,
+      path: '/operations/saleorder/form',
+      permission: 'saleorder:create',
+    },
+    {
+      label: 'Dispatch',
+      icon: 'cloud-upload-outline' as const,
+      path: '/operations/outward',
+      permission: 'outward:read',
+    },
   ].filter((action) => can(action.permission));
 
   if (actions.length === 0) return null;

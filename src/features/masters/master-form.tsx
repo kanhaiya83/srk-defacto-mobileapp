@@ -1,97 +1,45 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 
+import { blankRow } from './form-values';
 import { ReferenceMultiSelect, ReferenceSelect } from './reference';
-import type { MasterField } from './registry';
-import { IconButton } from '@/components/ui/button';
+import { MASTER_CONFIGS, type MasterConfig, type MasterField } from './registry';
+import { useMasterForm } from './use-master-form';
+import { Button, IconButton } from '@/components/ui/button';
 import { DateField } from '@/components/ui/date-field';
 import { Field, Input, NumberInput } from '@/components/ui/field';
 import { CheckboxRow } from '@/components/ui/misc';
+import { PhoneInput } from '@/components/ui/phone-input';
 import { MultiSelect, Select } from '@/components/ui/select';
+import { Sheet, SheetBody } from '@/components/ui/sheet';
 import { Text } from '@/components/ui/text';
-import { STATES } from '@/lib/states';
+import { usePermissions } from '@/hooks/use-permissions';
+import { istDayOf } from '@/lib/ist-date';
 import { useTheme } from '@/theme';
-
-/** Blank value for a field, used for both "new record" and "add a row". */
-export function emptyValueFor(field: MasterField): unknown {
-  switch (field.type) {
-    case 'number':
-      return '';
-    case 'reference-multi':
-      return [];
-    case 'options':
-      return field.multiple ? [] : '';
-    case 'string-list':
-      return [''];
-    case 'object-list':
-      return [];
-    default:
-      return '';
-  }
-}
-
-/** First failing requirement, in field order — matches the web forms' behaviour. */
-export function firstValidationError(
-  fields: MasterField[],
-  values: Record<string, unknown>
-): { key: string; message: string } | null {
-  for (const field of fields) {
-    if (!field.required) continue;
-    const value = values[field.key];
-    const missing =
-      value === undefined ||
-      value === null ||
-      value === '' ||
-      (Array.isArray(value) && value.length === 0) ||
-      (Array.isArray(value) && value.every((entry) => !entry));
-    if (missing) return { key: field.key, message: `${field.label} is required` };
-  }
-  return null;
-}
-
-/**
- * Strips the empty rows people leave behind in list fields, so a vendor with
- * one contact does not arrive at the server with three blank ones.
- */
-export function cleanPayload(fields: MasterField[], values: Record<string, unknown>): Record<string, unknown> {
-  const payload: Record<string, unknown> = {};
-
-  for (const field of fields) {
-    if (field.readOnly) continue;
-    const value = values[field.key];
-
-    if (field.type === 'string-list') {
-      payload[field.key] = ((value as string[]) ?? []).map((entry) => entry?.trim()).filter(Boolean);
-    } else if (field.type === 'object-list') {
-      payload[field.key] = ((value as Record<string, string>[]) ?? []).filter((row) =>
-        Object.values(row).some((entry) => typeof entry === 'string' && entry.trim().length > 0)
-      );
-    } else if (field.type === 'number') {
-      payload[field.key] = value === '' || value === null || value === undefined ? undefined : Number(value);
-    } else {
-      payload[field.key] = value;
-    }
-  }
-
-  return payload;
-}
 
 export function MasterFieldInput({
   field,
   value,
   onChange,
+  onDefault,
+  recordId,
   error,
 }: {
   field: MasterField;
   value: unknown;
   onChange: (value: unknown) => void;
+  /** Set on a new record, where reference fields start with the master's default. */
+  onDefault?: (value: unknown) => void;
+  recordId?: string;
   error?: string;
 }) {
   const theme = useTheme();
 
   // ------------------------------------------------------------- list fields
-  if (field.type === 'string-list') {
+  if (field.type === 'string-list' || field.type === 'phone-list') {
+    const change = (index: number, text: string) => onChange(entries.map((entry, i) => (i === index ? text : entry)));
     const entries = ((value as string[]) ?? ['']).length ? (value as string[]) : [''];
     return (
       <Field label={field.label} required={field.required} error={error} hint={field.hint}>
@@ -103,18 +51,27 @@ export function MasterFieldInput({
               exiting={FadeOut.duration(120)}
               style={{ flexDirection: 'row', gap: theme.spacing.sm, alignItems: 'center' }}
             >
-              <Input
-                value={entry}
-                onChangeText={(text) => {
-                  const next = [...entries];
-                  next[index] = text;
-                  onChange(next);
-                }}
-                placeholder={`${field.itemLabel ?? field.label} ${index + 1}`}
-                keyboardType={field.itemLabel === 'Email' ? 'email-address' : 'default'}
-                autoCapitalize="none"
-                style={{ flex: 1 }}
-              />
+              {field.type === 'phone-list' ? (
+                <PhoneInput
+                  label={`${field.itemLabel ?? field.label} ${index + 1}`}
+                  value={entry}
+                  onChange={(text) => change(index, text)}
+                  style={{ flex: 1 }}
+                />
+              ) : (
+                <Input
+                  accessibilityLabel={`${field.itemLabel ?? field.label} ${index + 1}`}
+                  value={entry}
+                  onChangeText={(text) => change(index, text)}
+                  placeholder={
+                    field.itemLabel === 'Email' ? 'name@example.com' : `${field.itemLabel ?? field.label} ${index + 1}`
+                  }
+                  keyboardType={field.itemLabel === 'Email' ? 'email-address' : 'default'}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  style={{ flex: 1 }}
+                />
+              )}
               {entries.length > 1 && (
                 <IconButton
                   icon="close"
@@ -125,7 +82,10 @@ export function MasterFieldInput({
               )}
             </Animated.View>
           ))}
-          <AddRowButton label={`Add ${field.itemLabel?.toLowerCase() ?? 'another'}`} onPress={() => onChange([...entries, ''])} />
+          <AddRowButton
+            label={`Add ${field.itemLabel?.toLowerCase() ?? 'another'}`}
+            onPress={() => onChange([...entries, ''])}
+          />
         </Animated.View>
       </Field>
     );
@@ -133,11 +93,18 @@ export function MasterFieldInput({
 
   if (field.type === 'object-list') {
     const rows = (value as Record<string, string>[]) ?? [];
-    const blankRow = Object.fromEntries((field.itemFields ?? []).map((sub) => [sub.key, '']));
+    const change = (index: number, key: string, text: string) =>
+      onChange(rows.map((row, i) => (i === index ? { ...row, [key]: text } : row)));
+    const removable = !field.atLeastOneRow || rows.length > 1;
 
     return (
       <Field label={field.label} required={field.required} error={error} hint={field.hint}>
         <Animated.View layout={LinearTransition.duration(180)} style={{ gap: theme.spacing.md }}>
+          {rows.length === 0 && !!field.emptyNote && (
+            <Text variant="caption" tone="muted">
+              {field.emptyNote}
+            </Text>
+          )}
           {rows.map((row, index) => (
             <Animated.View
               key={index}
@@ -154,33 +121,38 @@ export function MasterFieldInput({
                 <Text variant="label" tone="muted">
                   {(field.itemLabel ?? 'Item').toUpperCase()} {index + 1}
                 </Text>
-                <IconButton
-                  icon="trash-outline"
-                  tone="danger"
-                  size={30}
-                  accessibilityLabel={`Remove ${field.itemLabel ?? 'item'} ${index + 1}`}
-                  onPress={() => onChange(rows.filter((_, i) => i !== index))}
-                />
+                {removable && (
+                  <IconButton
+                    icon="trash-outline"
+                    tone="danger"
+                    size={40}
+                    accessibilityLabel={`Remove ${field.itemLabel ?? 'item'} ${index + 1}`}
+                    onPress={() => onChange(rows.filter((_, i) => i !== index))}
+                  />
+                )}
               </View>
-              {(field.itemFields ?? []).map((sub) => (
-                <Input
-                  key={sub.key}
-                  value={row[sub.key] ?? ''}
-                  placeholder={sub.label}
-                  keyboardType={sub.type === 'phone' ? 'phone-pad' : sub.type === 'email' ? 'email-address' : 'default'}
-                  autoCapitalize={sub.type === 'email' ? 'none' : 'sentences'}
-                  onChangeText={(text) => {
-                    const next = [...rows];
-                    next[index] = { ...next[index], [sub.key]: text };
-                    onChange(next);
-                  }}
-                />
-              ))}
+              {(field.itemFields ?? []).map((sub) => {
+                const name = `${field.itemLabel ?? 'Item'} ${index + 1} ${sub.label.toLowerCase()}`;
+                return (
+                  <Field key={sub.key} label={sub.label}>
+                    {sub.type === 'mobile' ? (
+                      <PhoneInput label={name} value={row[sub.key]} onChange={(text) => change(index, sub.key, text)} />
+                    ) : (
+                      <Input
+                        accessibilityLabel={name}
+                        value={row[sub.key] ?? ''}
+                        placeholder={sub.placeholder}
+                        onChangeText={(text) => change(index, sub.key, text)}
+                      />
+                    )}
+                  </Field>
+                );
+              })}
             </Animated.View>
           ))}
           <AddRowButton
             label={`Add ${field.itemLabel?.toLowerCase() ?? 'row'}`}
-            onPress={() => onChange([...rows, { ...blankRow }])}
+            onPress={() => onChange([...rows, blankRow(field)])}
           />
         </Animated.View>
       </Field>
@@ -190,16 +162,7 @@ export function MasterFieldInput({
   // -------------------------------------------------------------- references
   if (field.type === 'reference' && field.source) {
     return (
-      <Field label={field.label} required={field.required} error={error} hint={field.hint}>
-        <ReferenceSelect
-          source={field.source}
-          value={value as string}
-          onChange={onChange}
-          title={field.label}
-          error={Boolean(error)}
-          placeholder={field.placeholder}
-        />
-      </Field>
+      <ReferenceField field={field} value={value as string} onChange={onChange} onDefault={onDefault} error={error} />
     );
   }
 
@@ -210,6 +173,9 @@ export function MasterFieldInput({
           source={field.source}
           values={(value as string[]) ?? []}
           onChange={onChange}
+          field={field.key}
+          exclusiveIn={field.exclusiveIn}
+          recordId={recordId}
           title={field.label}
           error={Boolean(error)}
           placeholder={field.placeholder}
@@ -220,9 +186,7 @@ export function MasterFieldInput({
 
   // ------------------------------------------------------------ fixed choices
   if (field.type === 'options') {
-    // A field with no explicit options is the state list — the only long,
-    // fully static choice set in the masters.
-    const options = field.options ?? STATES;
+    const options = field.options ?? [];
 
     if (field.multiple) {
       const selected = (value as string[]) ?? [];
@@ -237,9 +201,7 @@ export function MasterFieldInput({
                   label={option.label}
                   checked={selected.includes(option.value)}
                   onChange={(checked) =>
-                    onChange(
-                      checked ? [...selected, option.value] : selected.filter((entry) => entry !== option.value)
-                    )
+                    onChange(checked ? [...selected, option.value] : selected.filter((entry) => entry !== option.value))
                   }
                 />
               ))}
@@ -249,7 +211,13 @@ export function MasterFieldInput({
       }
       return (
         <Field label={field.label} required={field.required} error={error} hint={field.hint}>
-          <MultiSelect values={selected} options={options} onChange={onChange} title={field.label} error={Boolean(error)} />
+          <MultiSelect
+            values={selected}
+            options={options}
+            onChange={onChange}
+            title={field.label}
+            error={Boolean(error)}
+          />
         </Field>
       );
     }
@@ -273,9 +241,9 @@ export function MasterFieldInput({
     return (
       <Field label={field.label} required={field.required} error={error} hint={field.hint}>
         <DateField
-          value={value ? String(value).slice(0, 10) : ''}
+          value={istDayOf(value as string)}
           onChange={onChange}
-          placeholder={field.placeholder ?? field.label}
+          placeholder={field.placeholder ?? 'Select a date'}
           error={Boolean(error)}
           clearable={!field.required}
         />
@@ -312,6 +280,104 @@ export function MasterFieldInput({
         readOnly={field.readOnly}
       />
     </Field>
+  );
+}
+
+/** A dropdown of another master, with a button to add an entry without leaving the form. */
+function ReferenceField({
+  field,
+  value,
+  onChange,
+  onDefault,
+  error,
+}: {
+  field: MasterField;
+  value: string;
+  onChange: (value: unknown) => void;
+  onDefault?: (value: unknown) => void;
+  error?: string;
+}) {
+  const { can } = usePermissions();
+  const [adding, setAdding] = useState(false);
+  const source = field.source!;
+  const canAdd = can(`${source}:create`) && can(`${source}:read`);
+
+  return (
+    <Field label={field.label} required={field.required} error={error} hint={field.hint}>
+      <ReferenceSelect
+        source={source}
+        value={value}
+        onChange={onChange}
+        onDefault={onDefault}
+        title={field.label}
+        error={Boolean(error)}
+        placeholder={field.placeholder}
+        onCreate={canAdd ? () => setAdding(true) : undefined}
+        createLabel={`Add ${MASTER_CONFIGS[source].noun}`}
+      />
+      {adding && <MasterCreateSheet module={source} onClose={() => setAdding(false)} onCreated={onChange} />}
+    </Field>
+  );
+}
+
+/** The fields of a master, bound to a `useMasterForm`. */
+export function MasterFields({ config, form }: { config: MasterConfig; form: ReturnType<typeof useMasterForm> }) {
+  return config.fields.map((field) => (
+    <MasterFieldInput
+      key={field.key}
+      field={field}
+      value={form.values[field.key]}
+      error={form.error?.key === field.key ? form.error.message : undefined}
+      recordId={form.recordId}
+      onChange={(next) => form.change(field.key, next)}
+      onDefault={form.isNew ? (next) => form.fill(field.key, next) : undefined}
+    />
+  ));
+}
+
+/**
+ * Adds a master entry from the middle of another form — the web client's "+"
+ * beside a dropdown — and hands back its id, so the new entry can be selected.
+ */
+export function MasterCreateSheet({
+  module,
+  initial,
+  onClose,
+  onCreated,
+}: {
+  module: string;
+  /** Values to start with, e.g. the commodity a new grade is for. */
+  initial?: Record<string, unknown>;
+  onClose: () => void;
+  onCreated?: (id: string) => void;
+}) {
+  const config = MASTER_CONFIGS[module];
+  const form = useMasterForm({
+    config,
+    record: null,
+    initial,
+    onSaved: (id) => {
+      onCreated?.(id);
+      onClose();
+    },
+  });
+
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title={`New ${config.noun}`}
+      footer={
+        <>
+          <Button label="Cancel" variant="outline" style={{ flex: 1 }} disabled={form.saving} onPress={onClose} />
+          <Button label={`Add ${config.noun}`} style={{ flex: 2 }} loading={form.saving} onPress={form.submit} />
+        </>
+      }
+    >
+      <SheetBody>
+        <MasterFields config={config} form={form} />
+      </SheetBody>
+    </Sheet>
   );
 }
 

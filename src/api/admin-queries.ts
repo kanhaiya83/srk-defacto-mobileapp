@@ -1,12 +1,17 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "@/components/ui/toast";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from '@/components/ui/toast';
 import { auditApi, rolesApi, usersApi, type ListAuditParams, type ListUsersParams } from "./auth-api";
-import { getErrorMessage } from "./request";
+import { toastApiError } from "@/lib/api-error";
 
 /**
  * React Query bindings for the administration modules, following the same
  * pattern as the existing masters-api / operations-api hooks.
  */
+
+/** Keep the page on screen while the next one loads. */
+interface PageOptions {
+  placeholderData?: typeof keepPreviousData;
+}
 
 const keys = {
   users: (params?: ListUsersParams) => ["users", params] as const,
@@ -18,13 +23,12 @@ const keys = {
   recordHistory: (model: string, id: string) => ["audit-logs", "history", model, id] as const,
 };
 
-const onError = (fallback: string) => (error: unknown) =>
-  toast.error(getErrorMessage(error, fallback));
+const onError = (fallback: string) => (error: unknown) => toastApiError(error, fallback);
 
 // ------------------------------------------------------------------ users
 
-export const useUsers = (params: ListUsersParams = {}) =>
-  useQuery({ queryKey: keys.users(params), queryFn: () => usersApi.list(params) });
+export const useUsers = (params: ListUsersParams = {}, options: PageOptions = {}) =>
+  useQuery({ queryKey: keys.users(params), queryFn: () => usersApi.list(params), ...options });
 
 export const useUser = (id: string | null) =>
   useQuery({
@@ -143,8 +147,8 @@ export const useDeleteRole = () => {
 
 // ------------------------------------------------------------- audit logs
 
-export const useAuditLogs = (params: ListAuditParams = {}) =>
-  useQuery({ queryKey: keys.audit(params), queryFn: () => auditApi.list(params) });
+export const useAuditLogs = (params: ListAuditParams = {}, options: PageOptions = {}) =>
+  useQuery({ queryKey: keys.audit(params), queryFn: () => auditApi.list(params), ...options });
 
 export const useAuditFilters = () =>
   useQuery({ queryKey: keys.auditFilters(), queryFn: auditApi.filters, staleTime: 1000 * 60 * 30 });

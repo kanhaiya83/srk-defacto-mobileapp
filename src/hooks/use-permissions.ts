@@ -1,6 +1,13 @@
-import { useCallback } from "react";
-import { useAuthStore } from "@/store/auth-store";
-import type { Action, Permission } from "@/types/auth";
+import { useCallback } from 'react';
+import { useAuthStore } from '@/store/auth-store';
+import type { Action, Permission } from '@/types/auth';
+
+/** Role permission that limits memos to live camera / microphone capture. */
+export const CAMERA_ONLY_PERMISSION = 'memo-camera-only:read';
+
+/** True when this user may only add photos, videos and voice notes taken live. Never for a Super Admin. */
+export const useCameraOnly = () =>
+  useAuthStore((s) => !!s.user && !s.user.isSuperAdmin && s.user.permissions.includes(CAMERA_ONLY_PERMISSION));
 
 /**
  * Permission helpers for components.
@@ -21,15 +28,9 @@ export const usePermissions = () => {
     [user]
   );
 
-  const canAny = useCallback(
-    (...permissions: Permission[]): boolean => permissions.some(can),
-    [can]
-  );
+  const canAny = useCallback((...permissions: Permission[]): boolean => permissions.some(can), [can]);
 
-  const canAll = useCallback(
-    (...permissions: Permission[]): boolean => permissions.every(can),
-    [can]
-  );
+  const canAll = useCallback((...permissions: Permission[]): boolean => permissions.every(can), [can]);
 
   /** True if the user can do *anything* in a module — used for menu visibility. */
   const canAccessModule = useCallback(
@@ -44,10 +45,8 @@ export const usePermissions = () => {
   const actionsFor = useCallback(
     (moduleKey: string): Action[] => {
       if (!user) return [];
-      if (user.isSuperAdmin) return ["read", "create", "update", "delete"];
-      return user.permissions
-        .filter((p) => p.startsWith(`${moduleKey}:`))
-        .map((p) => p.split(":")[1] as Action);
+      if (user.isSuperAdmin) return ['read', 'create', 'update', 'delete'];
+      return user.permissions.filter((p) => p.startsWith(`${moduleKey}:`)).map((p) => p.split(':')[1] as Action);
     },
     [user]
   );
