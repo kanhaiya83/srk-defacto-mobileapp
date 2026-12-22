@@ -85,7 +85,7 @@ export function QuantitySheet({
       onClose={onClose}
       title={title}
       subtitle={subtitle}
-      footer={<Button label={submitLabel} fullWidth size="lg" loading={busy} onPress={() => void submit()} />}
+      footer={<Button label={submitLabel} size="lg" style={{ flex: 1 }} loading={busy} onPress={() => void submit()} />}
     >
       <SheetBody>
         <View

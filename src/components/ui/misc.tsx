@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Switch as RNSwitch, View, type ViewStyle } from 'react-native';
 import Animated, { LinearTransition } from 'react-native-reanimated';
 
@@ -64,8 +64,11 @@ export function Segmented<T extends string>({
   style?: ViewStyle;
 }) {
   const theme = useTheme();
+  const scroller = useRef<ScrollView>(null);
+  const starts = useRef<Record<string, number>>({});
   return (
     <ScrollView
+      ref={scroller}
       horizontal
       accessibilityRole="tablist"
       showsHorizontalScrollIndicator={false}
@@ -79,8 +82,13 @@ export function Segmented<T extends string>({
             key={option.value}
             accessibilityRole="tab"
             aria-selected={active}
+            onLayout={({ nativeEvent }) => {
+              starts.current[option.value] = nativeEvent.layout.x;
+            }}
             onPress={() => {
               if (Platform.OS !== 'web') void Haptics.selectionAsync();
+              // Bring it fully into view, with some of the one before it, to show there is more that way.
+              scroller.current?.scrollTo({ x: Math.max(0, (starts.current[option.value] ?? 0) - 48), animated: true });
               onChange(option.value);
             }}
             style={{

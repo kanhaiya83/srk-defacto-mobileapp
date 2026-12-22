@@ -256,6 +256,8 @@ export function useListSort<Item>(sorts?: ListSort<Item>[], recencyKey?: (item: 
 
   return {
     apply,
+    /** Whether an order other than the first was chosen. */
+    sorted,
     sortButton: (
       <IconButton
         icon="swap-vertical"

@@ -881,8 +881,9 @@ export const useDeletePreLot = () => {
 };
 
 // Lot Queries and Mutations
-export const useLots = (range?: DateRangeQuery | null) =>
+export const useLots = (range?: DateRangeQuery | null, enabled = true) =>
   useQuery({
+    enabled,
     queryKey: rangedKey(LOTS, range),
     queryFn: () => request.get<Lot[]>(rangedUrl('/api/lots', range)).then(res => res.data),
     placeholderData: keepPreviousData,
