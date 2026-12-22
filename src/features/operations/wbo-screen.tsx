@@ -229,7 +229,10 @@ export function WboScreen({ mode }: { mode: 'empty' | 'loaded' }) {
               accent={loaded ? undefined : 'warning'}
               fields={[
                 { label: 'Empty', value: item.empty_weight ? `${formatNumber(item.empty_weight)} kg` : null },
-                { label: 'Loaded', value: item.weight_fully_loaded ? `${formatNumber(item.weight_fully_loaded)} kg` : null },
+                {
+                  label: 'Loaded',
+                  value: item.weight_fully_loaded ? `${formatNumber(item.weight_fully_loaded)} kg` : null,
+                },
                 { label: 'Net', value: item.net_weight ? `${formatNumber(item.net_weight)} kg` : null, emphasis: true },
                 { label: 'Driver', value: item.driver_name },
               ]}
@@ -351,7 +354,11 @@ export function WboScreen({ mode }: { mode: 'empty' | 'loaded' }) {
               <Input value={form.driver_name} onChangeText={(value) => set('driver_name', value)} />
             </Field>
             <Field label="Mobile no">
-              <Input value={form.mobile_no} onChangeText={(value) => set('mobile_no', value)} keyboardType="phone-pad" />
+              <Input
+                value={form.mobile_no}
+                onChangeText={(value) => set('mobile_no', value)}
+                keyboardType="phone-pad"
+              />
             </Field>
             <View style={{ flexDirection: 'row', gap: theme.spacing.md }}>
               <Field label="License no" style={{ flex: 1 }}>

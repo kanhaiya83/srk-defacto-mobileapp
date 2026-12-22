@@ -106,7 +106,11 @@ export function Segmented<T extends string>({
                   paddingVertical: 1,
                   borderRadius: theme.radius.pill,
                   alignItems: 'center',
-                  backgroundColor: active ? 'rgba(255,255,255,0.22)' : theme.colors.surfaceAlt,
+                  backgroundColor: active
+                    ? theme.dark
+                      ? 'rgba(255,255,255,0.3)'
+                      : 'rgba(0,0,0,0.22)'
+                    : theme.colors.surfaceAlt,
                 }}
               >
                 <Text variant="micro" style={{ color: active ? theme.colors.primaryText : theme.colors.faintText }}>

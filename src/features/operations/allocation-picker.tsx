@@ -132,9 +132,20 @@ export function AllocationPicker({
         {allocations.map((allocation) => {
           const entry = byId.get(allocation.stock_ledger_id);
           return (
-            <Animated.View key={allocation.stock_ledger_id} entering={FadeIn.duration(160)} exiting={FadeOut.duration(120)}>
+            <Animated.View
+              key={allocation.stock_ledger_id}
+              entering={FadeIn.duration(160)}
+              exiting={FadeOut.duration(120)}
+            >
               <Card padded={false}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.md, padding: theme.spacing.md }}>
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: theme.spacing.md,
+                    padding: theme.spacing.md,
+                  }}
+                >
                   <View style={{ flex: 1, gap: 2 }}>
                     <Text variant="bodyStrong">{entry?.entry_no ?? 'Batch'}</Text>
                     <Text variant="caption" tone="muted">
@@ -155,15 +166,16 @@ export function AllocationPicker({
                     icon="pencil-outline"
                     accessibilityLabel="Change allocation"
                     onPress={() =>
-                      entry &&
-                      setDraft({ entry, bags: allocation.bags_allocated, weight: allocation.allocated_weight })
+                      entry && setDraft({ entry, bags: allocation.bags_allocated, weight: allocation.allocated_weight })
                     }
                   />
                   <IconButton
                     icon="close"
                     tone="danger"
                     accessibilityLabel="Remove allocation"
-                    onPress={() => onChange(allocations.filter((a) => a.stock_ledger_id !== allocation.stock_ledger_id))}
+                    onPress={() =>
+                      onChange(allocations.filter((a) => a.stock_ledger_id !== allocation.stock_ledger_id))
+                    }
                   />
                 </View>
               </Card>
@@ -195,7 +207,12 @@ export function AllocationPicker({
       />
 
       {/* ------------------------------------------------------ batch picker */}
-      <Sheet open={pickerOpen} onClose={() => setPickerOpen(false)} title="Select a batch" subtitle="Only batches with bags left are listed">
+      <Sheet
+        open={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        title="Select a batch"
+        subtitle="Only batches with bags left are listed"
+      >
         <View style={{ paddingHorizontal: theme.spacing.lg }}>
           <SearchBar value={query} onChange={setQuery} placeholder="Search entry, commodity, grade…" />
         </View>

@@ -25,7 +25,13 @@ export function usePrint() {
 }
 
 /** "Print" and, on a phone, "Share PDF". */
-export function PrintButtons({ make, disabled }: { make: () => PrintDocument; disabled?: boolean }) {
+export function PrintButtons({
+  make,
+  disabled,
+}: {
+  make: () => PrintDocument | Promise<PrintDocument>;
+  disabled?: boolean;
+}) {
   const theme = useTheme();
   const { busy, run } = usePrint();
   return (

@@ -93,3 +93,34 @@ export async function masters(api: Api): Promise<Masters> {
     }),
   };
 }
+
+/** The next free number, as the forms propose it. */
+const nextNo = async (api: Api, path: string, key: string) =>
+  String(
+    1 +
+      (await api.get<Record<string, any>[]>(path)).reduce((max, item) => Math.max(max, parseInt(item[key], 10) || 0), 1)
+  );
+
+/** A truck weighed in and out: 100 bags, 8,000 kg loaded and 3,000 kg empty. */
+export async function weighIn(api: Api, m: Masters, patch: Record<string, unknown> = {}) {
+  const path = '/api/inward-weigh-bridge-entries';
+  return api.post<any>(path, {
+    wbi_id: await nextNo(api, path, 'wbi_id'),
+    date: new Date().toISOString(),
+    vehicle_no: 'RJ-19-GK-7259',
+    driver_name: name('Shyam'),
+    mobile_no: '9876500002',
+    drivers_license_no: '',
+    rc_copy_no: '',
+    weight_fully_loaded: 8000,
+    empty_weight: 3000,
+    net_weight: 5000,
+    source_location_id: m.source._id,
+    weigh_bridge_id: m.weighBridge._id,
+    slip_number: 'S-9',
+    commodity_ids: [m.commodity._id],
+    total_bags: 100,
+    images: [],
+    ...patch,
+  });
+}
