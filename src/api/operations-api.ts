@@ -828,8 +828,9 @@ export const useLotActivity = (scope: 'pre-lots' | 'lots', id: string | null | u
   });
 
 // PreLot Queries and Mutations
-export const usePreLots = (range?: DateRangeQuery | null) =>
+export const usePreLots = (range?: DateRangeQuery | null, enabled = true) =>
   useQuery({
+    enabled,
     queryKey: rangedKey(PRE_LOTS, range),
     queryFn: () => request.get<PreLot[]>(rangedUrl('/api/pre-lots', range)).then(res => res.data),
     placeholderData: keepPreviousData,

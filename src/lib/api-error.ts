@@ -1,4 +1,5 @@
 import axios from "axios";
+import { accessMessage } from "@/lib/access-message";
 import { toast } from "@/components/ui/toast";
 
 /** Set on errors the axios interceptor has already shown a toast for. */
@@ -27,6 +28,8 @@ export const getApiErrorMessage = (error: unknown, fallback = "Something went wr
     if (typeof payload === "string" && payload.trim()) return payload;
     if (payload && typeof payload === "object") {
       const { message, details } = payload as { message?: unknown; details?: unknown };
+      const access = accessMessage((details as { required?: unknown } | null | undefined)?.required);
+      if (access) return access;
       if (Array.isArray(details)) {
         const issues = details
           .map((d) => (d && typeof d === "object" ? (d as { message?: unknown }).message : undefined))

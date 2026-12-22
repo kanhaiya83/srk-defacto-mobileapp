@@ -57,7 +57,8 @@
         {
           "photosPermission": "Defacto opens your photos so you can add them to weigh-ins, GRNs, lots and dispatches."
         }
-      ]
+      ],
+      "expo-asset"
     ],
     "experiments": {
       "typedRoutes": true

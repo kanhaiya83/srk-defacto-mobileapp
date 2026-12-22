@@ -18,7 +18,7 @@ import { Card, SectionHeader } from '@/components/ui/card';
 import { DateField } from '@/components/ui/date-field';
 import { ErrorState, Loading } from '@/components/ui/feedback';
 import { Field, Input } from '@/components/ui/field';
-import { Accordion, DetailRow, SwitchRow } from '@/components/ui/misc';
+import { Accordion, Callout, DetailRow, SwitchRow } from '@/components/ui/misc';
 import { Body, Header, Screen } from '@/components/ui/screen';
 import { Select } from '@/components/ui/select';
 import { toast } from '@/components/ui/toast';
@@ -47,6 +47,7 @@ import { useFormState } from '@/hooks/use-form-state';
 import { useFreshRecord } from '@/hooks/use-fresh-record';
 import { useGoBack } from '@/hooks/use-go-back';
 import { usePermissions } from '@/hooks/use-permissions';
+import { accessMessage } from '@/lib/access-message';
 import { toastApiError } from '@/lib/api-error';
 import { formatCurrency, formatDate, formatNumber, refId, today } from '@/lib/format';
 import { fmtISTDay, isDayBefore, istDayOf } from '@/lib/ist-date';
@@ -127,8 +128,9 @@ function LotForm({ initial, preLotParam }: { initial?: Lot; preLotParam?: string
   // Stock picked in "Add to pre-lot", saved to the pre-lot with the Save button.
   const staged = useStockRows('staged', NO_ROWS);
 
-  const preLots = usePreLots();
-  const preLotQuery = usePreLot(can('prelot:read') ? form.prelot_id : '');
+  const seesPreLots = can('prelot:read');
+  const preLots = usePreLots(undefined, isNew && seesPreLots);
+  const preLotQuery = usePreLot(seesPreLots ? form.prelot_id : '');
   const preLot = preLotQuery.data?._id === form.prelot_id ? preLotQuery.data : undefined;
   const commodityId = refId(preLot?.commodity_id ?? lot?.commodity_id);
   const stock = useMemo(
@@ -283,6 +285,9 @@ function LotForm({ initial, preLotParam }: { initial?: Lot; preLotParam?: string
           </Card>
         )}
 
+        {isNew && !seesPreLots && (
+          <Callout tone="warning" title="You cannot see pre-lots" description={accessMessage(['prelot:read'])!} />
+        )}
         {showDetails && (
           <Card>
             <SectionHeader title="Lot details" />

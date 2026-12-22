@@ -93,7 +93,9 @@ export async function choose(page: Page, label: string, option: string | RegExp)
   await dropdown(page, label).click({ position: { x: 4, y: 4 } });
   const sheet = page.getByRole('dialog').last();
   const search = sheet.getByLabel('Search options');
-  if (typeof option === 'string' && (await search.count())) await search.fill(option);
+  // Long lists only draw the options in view, so what is wanted is searched for first.
+  const text = typeof option === 'string' ? option : option.source.includes(RUN) ? RUN : '';
+  if (text && (await search.count())) await search.fill(text);
   await sheet
     .getByText(option, { exact: typeof option === 'string' })
     .first()
